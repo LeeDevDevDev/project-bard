@@ -1,0 +1,627 @@
+<div class="min-h-screen flex flex-col">
+  <!-- Top Workspace Bar -->
+  <header class="bg-[#FAF8F5] border-b-2 border-[#18181B] px-4 sm:px-6 py-2.5">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <a
+          routerLink="/dashboard"
+          class="px-2.5 py-1 bg-[#18181B] text-[#FAF8F5] font-display text-sm tracking-tight"
+        >
+          BARD
+        </a>
+        <span class="text-xs font-bold text-[#52525B]">/</span>
+        <a routerLink="/dashboard" class="text-xs font-bold text-[#52525B] hover:text-[#18181B]">
+          Worlds
+        </a>
+        @if (worldStore.activeWorld(); as world) {
+          <span class="text-xs font-bold text-[#52525B]">/</span>
+          <span class="text-xs font-bold text-[#1E40AF]">{{ world.name }}</span>
+        }
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        <a routerLink="/profile" class="btn-secondary">
+          <app-icon name="user" [size]="14" />
+          <span>{{ auth.displayName() }}</span>
+          <span class="font-mono text-[#1E40AF]">&#64;{{ auth.username() }}</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  @if (worldStore.isLoading() && !worldStore.activeWorld()) {
+    <!-- Skeleton Workspace for World Detail -->
+    <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 animate-pulse" aria-busy="true">
+      <aside class="lg:col-span-3 xl:col-span-2 bg-[#FAF8F5] border-r-2 border-[#18181B] p-5 space-y-6">
+        <div class="h-16 bg-[#EAE4DC] border border-[#D6D0C4]"></div>
+        <div class="h-10 bg-[#EAE4DC] border border-[#D6D0C4]"></div>
+        <div class="space-y-2">
+          @for (row of [1, 2, 3, 4, 5, 6]; track row) {
+            <div class="h-9 bg-[#EAE4DC]/80 border border-[#D6D0C4]"></div>
+          }
+        </div>
+      </aside>
+      <main class="lg:col-span-9 xl:col-span-10 p-5 sm:p-8">
+        <div class="max-w-6xl mx-auto grid grid-cols-1 xl:grid-cols-12 gap-6">
+          <div class="xl:col-span-8 card-tactile p-8 space-y-4">
+            <div class="h-10 w-2/3 bg-[#EAE4DC]"></div>
+            <div class="h-4 w-1/2 bg-[#EAE4DC]/80"></div>
+            <div class="space-y-2 pt-4">
+              <div class="h-4 w-full bg-[#EAE4DC]/60"></div>
+              <div class="h-4 w-11/12 bg-[#EAE4DC]/60"></div>
+              <div class="h-4 w-4/5 bg-[#EAE4DC]/60"></div>
+            </div>
+          </div>
+          <div class="xl:col-span-4 card-tactile p-6 h-48 bg-[#FAF8F5]"></div>
+        </div>
+      </main>
+    </div>
+  } @else if (worldStore.activeWorld(); as world) {
+    <!-- ======================================================================
+         TACTICAL FOLIO WORLD WORKSPACE (Left Sidebar + Dotted Canvas + Right Rail)
+         ====================================================================== -->
+    <div class="flex-1 grid grid-cols-1 lg:grid-cols-12">
+      <!-- LEFT SIDEBAR: World Gazetteer & Campaign Context -->
+      <aside class="lg:col-span-3 xl:col-span-2 bg-[#FAF8F5] border-b-2 lg:border-b-0 lg:border-r-2 border-[#18181B] p-5 flex flex-col justify-between gap-6">
+        <div class="space-y-6">
+          <div class="pb-4 border-b-2 border-[#18181B]">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-1.5 py-0.5 bg-[#18181B] text-[#FAF8F5] text-xs font-bold">
+                {{ world.system }}
+              </span>
+              <span
+                [class]="
+                  world.is_public
+                    ? 'text-xs font-bold text-[#1E40AF] inline-flex items-center gap-1'
+                    : 'text-xs font-bold text-[#DC2626] inline-flex items-center gap-1'
+                "
+              >
+                <app-icon [name]="world.is_public ? 'globe' : 'lock'" [size]="12" />
+                <span>{{ world.is_public ? 'Public' : 'Private' }}</span>
+              </span>
+            </div>
+            <h1 class="font-display text-2xl text-[#18181B] mt-1.5 leading-tight">
+              {{ world.name }}
+            </h1>
+            @if (world.owner?.username) {
+              <div class="text-xs font-mono font-bold text-[#52525B] mt-1">
+                by &#64;{{ world.owner?.username }}
+              </div>
+            }
+          </div>
+
+          <!-- Campaign Context Selector -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-xs font-bold text-[#52525B]">CAMPAIGN LENS</label>
+              @if (worldStore.isActiveWorldOwner()) {
+                <button
+                  type="button"
+                  (click)="openNewCampaignForm()"
+                  class="text-xs font-bold text-[#1E40AF] hover:underline cursor-pointer inline-flex items-center gap-0.5"
+                >
+                  <app-icon name="plus" [size]="12" />
+                  <span>New</span>
+                </button>
+              }
+            </div>
+            <select
+              [ngModel]="selectedCampaignId()"
+              (ngModelChange)="selectedCampaignId.set($event)"
+              class="w-full px-2.5 py-2 bg-[#F59E0B]/20 border-[1.5px] border-[#18181B] text-xs font-bold text-[#18181B] focus:outline-none"
+            >
+              <option value="all">All World Canon</option>
+              @for (camp of worldStore.activeWorldCampaigns(); track camp.id) {
+                <option [value]="camp.id">{{ camp.name }} ({{ camp.status }})</option>
+              }
+            </select>
+          </div>
+
+          <!-- World Index Navigation -->
+          <div>
+            <div class="text-xs font-bold text-[#52525B] mb-2">WORLD ARCHIVES</div>
+            <nav class="space-y-1.5">
+              <button
+                type="button"
+                (click)="activeSection.set('overview')"
+                [class]="
+                  activeSection() === 'overview'
+                    ? 'w-full text-left px-3 py-2 text-xs font-bold border bg-[#18181B] text-[#FAF8F5] border-[#18181B] flex items-center gap-2 cursor-pointer'
+                    : 'w-full text-left px-3 py-2 text-xs font-bold border bg-white text-[#18181B] border-[#D6D0C4] hover:border-[#18181B] flex items-center gap-2 cursor-pointer'
+                "
+              >
+                <app-icon name="book-open" [size]="14" />
+                <span>World Overview</span>
+              </button>
+
+              <button
+                type="button"
+                (click)="activeSection.set('campaigns')"
+                [class]="
+                  activeSection() === 'campaigns'
+                    ? 'w-full text-left px-3 py-2 text-xs font-bold border bg-[#18181B] text-[#FAF8F5] border-[#18181B] flex items-center justify-between cursor-pointer'
+                    : 'w-full text-left px-3 py-2 text-xs font-bold border bg-white text-[#18181B] border-[#D6D0C4] hover:border-[#18181B] flex items-center justify-between cursor-pointer'
+                "
+              >
+                <span class="flex items-center gap-2">
+                  <app-icon name="swords" [size]="14" />
+                  <span>Campaigns</span>
+                </span>
+                <span class="px-1.5 py-0.2 bg-[#F59E0B] text-[#18181B] text-xs font-bold">
+                  {{ worldStore.activeWorldCampaigns().length }}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                (click)="activeSection.set('characters')"
+                [class]="
+                  activeSection() === 'characters'
+                    ? 'w-full text-left px-3 py-2 text-xs font-bold border bg-[#18181B] text-[#FAF8F5] border-[#18181B] flex items-center gap-2 cursor-pointer'
+                    : 'w-full text-left px-3 py-2 text-xs font-bold border bg-white text-[#18181B] border-[#D6D0C4] hover:border-[#18181B] flex items-center gap-2 cursor-pointer'
+                "
+              >
+                <app-icon name="users" [size]="14" />
+                <span>Characters</span>
+              </button>
+
+              <button
+                type="button"
+                (click)="activeSection.set('items')"
+                [class]="
+                  activeSection() === 'items'
+                    ? 'w-full text-left px-3 py-2 text-xs font-bold border bg-[#18181B] text-[#FAF8F5] border-[#18181B] flex items-center gap-2 cursor-pointer'
+                    : 'w-full text-left px-3 py-2 text-xs font-bold border bg-white text-[#18181B] border-[#D6D0C4] hover:border-[#18181B] flex items-center gap-2 cursor-pointer'
+                "
+              >
+                <app-icon name="gem" [size]="14" />
+                <span>Items &amp; Relics</span>
+              </button>
+
+              <button
+                type="button"
+                (click)="activeSection.set('locations')"
+                [class]="
+                  activeSection() === 'locations'
+                    ? 'w-full text-left px-3 py-2 text-xs font-bold border bg-[#18181B] text-[#FAF8F5] border-[#18181B] flex items-center gap-2 cursor-pointer'
+                    : 'w-full text-left px-3 py-2 text-xs font-bold border bg-white text-[#18181B] border-[#D6D0C4] hover:border-[#18181B] flex items-center gap-2 cursor-pointer'
+                "
+              >
+                <app-icon name="map-pin" [size]="14" />
+                <span>Locations</span>
+              </button>
+
+              <button
+                type="button"
+                (click)="activeSection.set('events')"
+                [class]="
+                  activeSection() === 'events'
+                    ? 'w-full text-left px-3 py-2 text-xs font-bold border bg-[#18181B] text-[#FAF8F5] border-[#18181B] flex items-center gap-2 cursor-pointer'
+                    : 'w-full text-left px-3 py-2 text-xs font-bold border bg-white text-[#18181B] border-[#D6D0C4] hover:border-[#18181B] flex items-center gap-2 cursor-pointer'
+                "
+              >
+                <app-icon name="flame" [size]="14" />
+                <span>Events &amp; Annals</span>
+              </button>
+            </nav>
+          </div>
+        </div>
+
+        <a routerLink="/dashboard" class="btn-secondary w-full">
+          <app-icon name="arrow-left" [size]="14" />
+          <span>All Worlds</span>
+        </a>
+      </aside>
+
+      <!-- MAIN DOTTED CANVAS WORKSPACE -->
+      <main class="lg:col-span-9 xl:col-span-10 p-5 sm:p-8">
+        <div class="max-w-6xl mx-auto grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          <!-- CENTER FOLIO SHEET (Cols 1-8) -->
+          <div class="xl:col-span-8 space-y-6">
+            @if (selectedCampaign(); as camp) {
+              <div class="card-tactile p-4 bg-[#FAF8F5] border-l-4 border-l-[#F59E0B] flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div class="text-xs font-bold text-[#1E40AF]">
+                    VIEWING THROUGH CAMPAIGN LENS ({{ camp.status.toUpperCase() }})
+                  </div>
+                  <div class="font-display text-lg text-[#18181B] flex items-center gap-1.5 mt-0.5">
+                    <app-icon name="swords" [size]="16" />
+                    <span>{{ camp.name }}</span>
+                  </div>
+                  @if (camp.summary) {
+                    <p class="font-wysiwyg text-xs text-[#52525B] mt-0.5">{{ camp.summary }}</p>
+                  }
+                </div>
+                <button
+                  type="button"
+                  (click)="selectedCampaignId.set('all')"
+                  class="btn-secondary"
+                >
+                  Show All World Canon
+                </button>
+              </div>
+            }
+
+            <!-- Inline Create Campaign Form -->
+            @if (showNewCampaignForm()) {
+              <section class="card-tactile overflow-hidden">
+                <div class="bg-[#1E40AF] text-white px-5 py-3 flex items-center justify-between border-b-2 border-[#18181B]">
+                  <span class="font-display text-sm">NEW CAMPAIGN IN {{ world.name.toUpperCase() }}</span>
+                  <button
+                    type="button"
+                    (click)="showNewCampaignForm.set(false)"
+                    class="text-xs font-bold text-white/80 hover:text-white cursor-pointer flex items-center gap-1"
+                  >
+                    <span>Cancel</span>
+                    <app-icon name="x" [size]="14" />
+                  </button>
+                </div>
+
+                <form (ngSubmit)="onCreateCampaignSubmit()" class="p-6 space-y-4 bg-[#FAF8F5]">
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div class="sm:col-span-2">
+                      <label class="label-tactile">Campaign Title</label>
+                      <input
+                        type="text"
+                        name="campaignName"
+                        required
+                        [ngModel]="campaignName()"
+                        (ngModelChange)="campaignName.set($event)"
+                        placeholder="e.g. Curse of the Ashen Crown"
+                        class="input-tactile"
+                      />
+                    </div>
+                    <div>
+                      <label class="label-tactile">Status</label>
+                      <select
+                        name="campaignStatus"
+                        [ngModel]="campaignStatus()"
+                        (ngModelChange)="campaignStatus.set($event)"
+                        class="input-tactile"
+                      >
+                        <option value="Active">Active</option>
+                        <option value="Planning">Planning</option>
+                        <option value="Completed">Completed</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="label-tactile">Campaign Premise / Pitch</label>
+                    <textarea
+                      name="campaignSummary"
+                      rows="3"
+                      [ngModel]="campaignSummary()"
+                      (ngModelChange)="campaignSummary.set($event)"
+                      placeholder="What is this campaign about, and when does it take place in the world?"
+                      class="input-tactile font-wysiwyg"
+                    ></textarea>
+                  </div>
+
+                  <div class="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      (click)="showNewCampaignForm.set(false)"
+                      class="btn-secondary"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      [disabled]="worldStore.isLoading()"
+                      class="btn-primary"
+                    >
+                      Create Campaign
+                    </button>
+                  </div>
+                </form>
+              </section>
+            }
+
+            @if (activeSection() === 'overview') {
+              <article class="card-tactile bg-[#FAF8F5] overflow-hidden">
+                <div class="bg-[#18181B] text-[#FAF8F5] px-5 py-2.5 flex items-center justify-between border-b-2 border-[#18181B]">
+                  <div class="flex items-center gap-2 text-xs">
+                    <span class="px-2 py-0.5 bg-[#1E40AF] text-white font-bold">WORLD FOLIO</span>
+                    <span class="text-zinc-400">Canon Overview</span>
+                  </div>
+                  @if (worldStore.isActiveWorldOwner() && !isEditingWorld()) {
+                    <button
+                      type="button"
+                      (click)="openWorldEditor()"
+                      class="px-2.5 py-0.5 bg-[#F59E0B] text-[#18181B] text-xs font-bold cursor-pointer hover:opacity-90 inline-flex items-center gap-1"
+                    >
+                      <app-icon name="feather" [size]="12" />
+                      <span>Edit World Lore</span>
+                    </button>
+                  }
+                </div>
+
+                <div class="p-6 sm:p-10">
+                  @if (isEditingWorld()) {
+                    <form (ngSubmit)="onSaveWorldOverview()" class="space-y-4">
+                      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div class="sm:col-span-2">
+                          <label class="label-tactile">World Name</label>
+                          <input
+                            type="text"
+                            name="editName"
+                            required
+                            [ngModel]="editName()"
+                            (ngModelChange)="editName.set($event)"
+                            class="input-tactile"
+                          />
+                        </div>
+                        <div>
+                          <label class="label-tactile">System / Genre</label>
+                          <input
+                            type="text"
+                            name="editSystem"
+                            [ngModel]="editSystem()"
+                            (ngModelChange)="editSystem.set($event)"
+                            class="input-tactile"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label class="label-tactile">Tagline</label>
+                        <input
+                          type="text"
+                          name="editTagline"
+                          [ngModel]="editTagline()"
+                          (ngModelChange)="editTagline.set($event)"
+                          class="input-tactile"
+                        />
+                      </div>
+
+                      <div>
+                        <label class="label-tactile">World Overview &amp; Canon Lore</label>
+                        <textarea
+                          name="editOverview"
+                          rows="7"
+                          [ngModel]="editOverview()"
+                          (ngModelChange)="editOverview.set($event)"
+                          class="input-tactile font-wysiwyg"
+                        ></textarea>
+                      </div>
+
+                      <div class="p-3 bg-[#EAE4DC] border border-[#18181B] flex items-center justify-between">
+                        <span class="text-xs font-bold text-[#18181B]">
+                          Allow public players to read the public wiki layer of this World
+                        </span>
+                        <input
+                          type="checkbox"
+                          name="editIsPublic"
+                          [ngModel]="editIsPublic()"
+                          (ngModelChange)="editIsPublic.set($event)"
+                          class="w-4 h-4 accent-[#1E40AF]"
+                        />
+                      </div>
+
+                      <div class="flex justify-end gap-2 pt-2">
+                        <button
+                          type="button"
+                          (click)="isEditingWorld.set(false)"
+                          class="btn-secondary"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          [disabled]="worldStore.isLoading()"
+                          class="btn-primary"
+                        >
+                          Save World Folio
+                        </button>
+                      </div>
+                    </form>
+                  } @else {
+                    <div class="border-b-2 border-[#18181B] pb-5 mb-6">
+                      <h2 class="font-display text-3xl sm:text-4xl text-[#18181B]">
+                        {{ world.name }}
+                      </h2>
+                      @if (world.tagline) {
+                        <p class="font-wysiwyg text-base italic text-[#52525B] mt-1">
+                          {{ world.tagline }}
+                        </p>
+                      }
+                    </div>
+
+                    @if (world.overview) {
+                      <div class="font-wysiwyg text-base leading-[1.75] text-[#18181B] whitespace-pre-line">
+                        {{ world.overview }}
+                      </div>
+                    } @else {
+                      <p class="font-wysiwyg text-sm italic text-[#52525B]">
+                        No canon overview has been inscribed for {{ world.name }} yet.
+                        @if (worldStore.isActiveWorldOwner()) {
+                          <button
+                            type="button"
+                            (click)="openWorldEditor()"
+                            class="text-[#1E40AF] font-sans font-bold not-italic underline ml-1 cursor-pointer"
+                          >
+                            Write the opening chronicle
+                          </button>
+                        }
+                      </p>
+                    }
+                  }
+                </div>
+              </article>
+
+              <!-- Nested Campaigns Section inside the World Overview -->
+              <section class="card-tactile bg-[#FAF8F5] p-6">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#18181B] pb-3 mb-4">
+                  <div>
+                    <h3 class="font-display text-lg text-[#18181B]">
+                      CAMPAIGNS SET IN {{ world.name.toUpperCase() }}
+                    </h3>
+                    <p class="text-xs text-[#52525B]">
+                      Characters, items, and events in this world can be linked to specific campaigns.
+                    </p>
+                  </div>
+                  @if (worldStore.isActiveWorldOwner()) {
+                    <button
+                      type="button"
+                      (click)="openNewCampaignForm()"
+                      class="btn-primary"
+                    >
+                      <app-icon name="plus" [size]="14" />
+                      <span>Create Campaign</span>
+                    </button>
+                  }
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  @for (camp of worldStore.activeWorldCampaigns(); track camp.id) {
+                    <div
+                      (click)="selectedCampaignId.set(camp.id)"
+                      [class]="
+                        selectedCampaignId() === camp.id
+                          ? 'p-4 border-2 border-[#1E40AF] bg-blue-50/40 cursor-pointer transition'
+                          : 'p-4 border border-[#18181B] bg-white hover:bg-[#EAE4DC]/40 cursor-pointer transition'
+                      "
+                    >
+                      <div class="flex items-center justify-between gap-2 mb-1">
+                        <span class="font-display text-base text-[#18181B] flex items-center gap-1.5">
+                          <app-icon name="swords" [size]="14" />
+                          <span>{{ camp.name }}</span>
+                        </span>
+                        <span class="px-2 py-0.5 bg-[#F59E0B]/30 border border-[#18181B] text-[#18181B] text-xs font-bold">
+                          {{ camp.status }}
+                        </span>
+                      </div>
+                      @if (camp.summary) {
+                        <p class="font-wysiwyg text-xs text-[#52525B] mt-1 line-clamp-2">
+                          {{ camp.summary }}
+                        </p>
+                      }
+                    </div>
+                  } @empty {
+                    <div class="sm:col-span-2 p-5 bg-[#EAE4DC]/60 border border-[#D6D0C4] text-xs text-[#52525B] text-center">
+                      No campaigns created inside {{ world.name }} yet.
+                    </div>
+                  }
+                </div>
+              </section>
+            } @else if (activeSection() === 'campaigns') {
+              <section class="card-tactile bg-[#FAF8F5] p-6 sm:p-8 space-y-5">
+                <div class="flex items-center justify-between border-b-2 border-[#18181B] pb-4">
+                  <div>
+                    <span class="px-2 py-0.5 bg-[#1E40AF] text-white text-xs font-bold">CAMPAIGNS</span>
+                    <h2 class="font-display text-2xl text-[#18181B] mt-1">
+                      Campaigns in {{ world.name }}
+                    </h2>
+                  </div>
+                  @if (worldStore.isActiveWorldOwner()) {
+                    <button type="button" (click)="openNewCampaignForm()" class="btn-primary">
+                      <app-icon name="plus" [size]="14" />
+                      <span>New Campaign</span>
+                    </button>
+                  }
+                </div>
+
+                <div class="space-y-4">
+                  @for (camp of worldStore.activeWorldCampaigns(); track camp.id) {
+                    <div class="p-5 border-[1.5px] border-[#18181B] bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <div class="flex items-center gap-2">
+                          <h3 class="font-display text-xl text-[#18181B]">{{ camp.name }}</h3>
+                          <span class="px-2 py-0.5 bg-[#F59E0B] text-[#18181B] text-xs font-bold">
+                            {{ camp.status }}
+                          </span>
+                        </div>
+                        @if (camp.summary) {
+                          <p class="font-wysiwyg text-sm text-[#52525B] mt-1.5">{{ camp.summary }}</p>
+                        }
+                      </div>
+                      <button
+                        type="button"
+                        (click)="selectedCampaignId.set(camp.id); activeSection.set('overview')"
+                        class="btn-secondary shrink-0"
+                      >
+                        Filter World by Campaign
+                      </button>
+                    </div>
+                  } @empty {
+                    <p class="font-wysiwyg text-sm text-[#52525B]">
+                      No campaigns have been started in {{ world.name }} yet.
+                    </p>
+                  }
+                </div>
+              </section>
+            } @else {
+              <section class="card-tactile bg-[#FAF8F5] p-6 sm:p-8 space-y-4">
+                <div class="border-b-2 border-[#18181B] pb-4">
+                  <span class="px-2 py-0.5 bg-[#18181B] text-white text-xs font-bold uppercase">
+                    {{ activeSection() }}
+                  </span>
+                  <h2 class="font-display text-2xl text-[#18181B] mt-1 capitalize">
+                    {{ activeSection() }} in {{ world.name }}
+                  </h2>
+                </div>
+                <p class="font-wysiwyg text-sm text-[#52525B]">
+                  Wiki entry creation for {{ activeSection() }} (with public lore blocks and private DM / trusted player blocks) will plug right into this view next.
+                </p>
+              </section>
+            }
+          </div>
+
+          <!-- RIGHT RAIL: WORLD DOSSIER INFOBOX (Cols 9-12) -->
+          <aside class="xl:col-span-4 space-y-5">
+            <div class="card-tactile bg-[#FAF8F5] overflow-hidden">
+              <div class="bg-[#18181B] text-[#FAF8F5] px-4 py-2.5 font-display text-sm flex items-center justify-between">
+                <span>WORLD DOSSIER</span>
+                <span class="px-1.5 py-0.5 bg-[#F59E0B] text-[#18181B] text-xs">
+                  {{ worldStore.isActiveWorldOwner() ? 'DM / OWNER' : 'READER' }}
+                </span>
+              </div>
+
+              <div class="divide-y divide-[#D6D0C4] text-xs">
+                <div class="p-3 flex items-center justify-between">
+                  <span class="font-bold text-[#52525B]">Creator</span>
+                  <span class="font-mono font-bold text-[#1E40AF]">
+                    &#64;{{ world.owner?.username || auth.username() }}
+                  </span>
+                </div>
+                <div class="p-3 flex items-center justify-between">
+                  <span class="font-bold text-[#52525B]">Rule System</span>
+                  <span class="font-bold text-[#18181B]">{{ world.system }}</span>
+                </div>
+                <div class="p-3 flex items-center justify-between">
+                  <span class="font-bold text-[#52525B]">Wiki Visibility</span>
+                  <span
+                    [class]="
+                      world.is_public
+                        ? 'font-bold text-[#1E40AF]'
+                        : 'font-bold text-[#DC2626]'
+                    "
+                  >
+                    {{ world.is_public ? 'Public Wiki Layer' : 'Private Vault' }}
+                  </span>
+                </div>
+                <div class="p-3 flex items-center justify-between">
+                  <span class="font-bold text-[#52525B]">Campaigns</span>
+                  <span class="font-bold text-[#18181B]">
+                    {{ worldStore.activeWorldCampaigns().length }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </main>
+    </div>
+  } @else {
+    <div class="flex-1 flex items-center justify-center p-10">
+      <div class="card-tactile max-w-md w-full p-6 space-y-4">
+        <app-alert [type]="'error'" [message]="worldStore.error() || 'World not found.'" />
+        <a routerLink="/dashboard" class="btn-secondary w-full">
+          <app-icon name="arrow-left" [size]="14" />
+          <span>Return to Dashboard</span>
+        </a>
+      </div>
+    </div>
+  }
+</div>

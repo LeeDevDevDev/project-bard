@@ -2,19 +2,21 @@ import { Component, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthStore, UserProfile } from '../../core/auth/auth.store';
+import { ToastStore } from '../../core/ui/toast.store';
+import { AlertComponent } from '../../shared/ui/alert';
 
 @Component({
   selector: 'app-profile-settings',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, AlertComponent],
   templateUrl: './profile-settings.html',
 })
 export class ProfileSettingsComponent {
   readonly auth = inject(AuthStore);
+  private readonly toast = inject(ToastStore);
 
   readonly displayName = signal('');
   readonly username = signal('');
   readonly bio = signal('');
-  readonly statusMessage = signal<string | null>(null);
 
   readonly searchQuery = signal('');
   readonly searchResults = signal<UserProfile[]>([]);
@@ -33,7 +35,6 @@ export class ProfileSettingsComponent {
   }
 
   async onSaveProfile(): Promise<void> {
-    this.statusMessage.set(null);
     const ok = await this.auth.saveProfile({
       username: this.username(),
       display_name: this.displayName(),
@@ -41,7 +42,7 @@ export class ProfileSettingsComponent {
     });
 
     if (ok) {
-      this.statusMessage.set('Profile settings saved.');
+      this.toast.info(`Profile updated (@${this.auth.username()}).`);
     }
   }
 

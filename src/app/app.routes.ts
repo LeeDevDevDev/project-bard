@@ -25,6 +25,12 @@ export const routes: Routes = [
       import('./features/dashboard/dashboard').then((m) => m.DashboardComponent),
   },
   {
+    path: 'worlds/:worldId',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/worlds/world-detail').then((m) => m.WorldDetailComponent),
+  },
+  {
     path: 'profile',
     canActivate: [authGuard],
     loadComponent: () =>

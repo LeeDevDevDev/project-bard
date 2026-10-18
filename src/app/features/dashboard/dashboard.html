@@ -10,58 +10,300 @@
       </div>
 
       <div class="flex items-center gap-3">
-        <a
-          routerLink="/profile"
-          class="px-3 py-1.5 border-[1.5px] border-[#18181B] bg-white hover:bg-[#EAE4DC] text-xs font-bold text-[#18181B] flex items-center gap-2 transition"
-        >
+        <a routerLink="/profile" class="btn-secondary">
+          <app-icon name="user" [size]="14" />
           <span>{{ auth.displayName() }}</span>
-          <span class="font-mono text-[#1E40AF]">@{{ auth.username() }}</span>
+          <span class="font-mono text-[#1E40AF]">&#64;{{ auth.username() }}</span>
         </a>
         <button
           type="button"
           (click)="auth.signOut()"
-          class="px-3 py-1.5 border-[1.5px] border-[#18181B] bg-white hover:bg-[#DC2626] hover:text-white hover:border-[#DC2626] text-xs font-bold transition cursor-pointer"
+          class="btn-secondary hover:bg-[#DC2626] hover:text-white hover:border-[#DC2626]"
         >
-          Sign out
+          <app-icon name="log-out" [size]="14" />
+          <span>Sign out</span>
         </button>
       </div>
     </div>
   </header>
 
   <!-- Main Workspace Area -->
-  <main class="flex-1 max-w-7xl w-full mx-auto p-6 sm:p-10">
-    <div class="mb-8 flex flex-wrap items-end justify-between gap-4 border-b-2 border-[#18181B] pb-5">
+  <main class="flex-1 max-w-7xl w-full mx-auto p-6 sm:p-10 space-y-8">
+    <!-- Header Banner -->
+    <div class="flex flex-wrap items-end justify-between gap-4 border-b-2 border-[#18181B] pb-5">
       <div>
         <div class="text-xs font-bold text-[#1E40AF] mb-1">CHRONICLER WORKSPACE</div>
         <h1 class="font-display text-3xl sm:text-4xl text-[#18181B]">
-          Welcome, {{ auth.displayName() }}
+          Worlds &amp; Chronicles
         </h1>
         <p class="font-wysiwyg text-base text-[#52525B] mt-1">
-          Create a new World or open a shared Campaign wiki.
+          Forge a World to house your Campaigns, Characters, Items, and Events.
         </p>
       </div>
+
+      @if (!showCreateWorldForm()) {
+        <button type="button" (click)="openCreateWorld()" class="btn-primary">
+          <app-icon name="plus" [size]="15" />
+          <span>Forge New World</span>
+        </button>
+      }
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-      <section class="card-tactile p-6 bg-[#FAF8F5]">
-        <div class="inline-block px-2 py-0.5 bg-[#18181B] text-[#FAF8F5] text-xs font-bold mb-2">
-          WORLDS
+    <app-alert [type]="'error'" [message]="worldStore.error()" />
+
+    <!-- ======================================================================
+         CREATE WORLD FORM DRAWER
+         ====================================================================== -->
+    @if (showCreateWorldForm()) {
+      <section class="card-tactile overflow-hidden max-w-3xl">
+        <div class="bg-[#18181B] text-[#FAF8F5] px-6 py-3 flex items-center justify-between">
+          <span class="font-display text-sm">NEW WORLD // GENESIS LEDGER</span>
+          <button
+            type="button"
+            (click)="showCreateWorldForm.set(false)"
+            class="text-xs font-bold text-zinc-300 hover:text-white cursor-pointer flex items-center gap-1"
+          >
+            <span>Cancel</span>
+            <app-icon name="x" [size]="14" />
+          </button>
         </div>
+
+        <form (ngSubmit)="onCreateWorldSubmit()" class="p-6 sm:p-8 space-y-5 bg-[#FAF8F5]">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="sm:col-span-2">
+              <label class="label-tactile">World Name</label>
+              <input
+                type="text"
+                name="worldName"
+                required
+                [ngModel]="worldName()"
+                (ngModelChange)="worldName.set($event)"
+                placeholder="e.g. Aethelgard"
+                class="input-tactile"
+              />
+            </div>
+
+            <div>
+              <label class="label-tactile">System / Genre</label>
+              <input
+                type="text"
+                name="worldSystem"
+                [ngModel]="worldSystem()"
+                (ngModelChange)="worldSystem.set($event)"
+                placeholder="e.g. D&amp;D 5e, Pathfinder, Dark Fantasy"
+                class="input-tactile"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label class="label-tactile">Short Tagline / Subtitle</label>
+            <input
+              type="text"
+              name="worldTagline"
+              [ngModel]="worldTagline()"
+              (ngModelChange)="worldTagline.set($event)"
+              placeholder="e.g. A realm of shattered belfries, river-ports, and silver mist"
+              class="input-tactile"
+            />
+          </div>
+
+          <div>
+            <label class="label-tactile">World Canon &amp; Introduction</label>
+            <textarea
+              name="worldOverview"
+              rows="4"
+              [ngModel]="worldOverview()"
+              (ngModelChange)="worldOverview.set($event)"
+              placeholder="Write the opening lore that players see when they enter this World..."
+              class="input-tactile font-wysiwyg"
+            ></textarea>
+          </div>
+
+          <div class="p-3.5 bg-[#EAE4DC] border border-[#18181B] flex items-center justify-between gap-4">
+            <div>
+              <div class="text-xs font-bold text-[#18181B]">Public Wiki Layer</div>
+              <p class="text-xs text-[#52525B]">
+                When enabled, players can read the public wiki of this World (your private DM blocks remain sealed).
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              name="worldIsPublic"
+              [ngModel]="worldIsPublic()"
+              (ngModelChange)="worldIsPublic.set($event)"
+              class="w-5 h-5 accent-[#1E40AF] cursor-pointer shrink-0"
+            />
+          </div>
+
+          <div class="flex justify-end gap-3 pt-2">
+            <button
+              type="button"
+              (click)="showCreateWorldForm.set(false)"
+              class="btn-secondary"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              [disabled]="worldStore.isLoading()"
+              class="btn-primary"
+            >
+              {{ worldStore.isLoading() ? 'Forging World...' : 'Create World & Open Folio' }}
+            </button>
+          </div>
+        </form>
+      </section>
+    }
+
+    <!-- ======================================================================
+         YOUR WORLDS GRID (WITH SKELETON LOADING ON FIRST PAINT)
+         ====================================================================== -->
+    <section class="space-y-4">
+      <div class="flex items-center justify-between">
         <h2 class="font-display text-xl text-[#18181B]">Your Worlds</h2>
-        <p class="font-wysiwyg text-sm text-[#52525B] mt-2">
-          No worlds forged yet. Next up, we will add World creation and Wiki entries.
-        </p>
-      </section>
+        @if (!worldStore.showDashboardSkeleton()) {
+          <span class="text-xs font-bold text-[#52525B]">
+            {{ worldStore.myWorlds().length }} {{ worldStore.myWorlds().length === 1 ? 'World' : 'Worlds' }}
+          </span>
+        }
+      </div>
 
-      <section class="card-tactile p-6 bg-[#FAF8F5]">
-        <div class="inline-block px-2 py-0.5 bg-[#1E40AF] text-white text-xs font-bold mb-2">
-          CAMPAIGNS
+      @if (worldStore.showDashboardSkeleton()) {
+        <!-- Tactical Folio Skeleton Placeholders (Zero Empty-State Flash!) -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" aria-busy="true">
+          @for (item of [1, 2, 3]; track item) {
+            <div class="card-tactile p-6 flex flex-col justify-between animate-pulse">
+              <div>
+                <div class="flex items-center justify-between mb-4">
+                  <div class="h-5 w-20 bg-[#EAE4DC] border border-[#D6D0C4]"></div>
+                  <div class="h-5 w-24 bg-[#EAE4DC] border border-[#D6D0C4]"></div>
+                </div>
+                <div class="h-7 w-3/4 bg-[#EAE4DC] mb-2.5"></div>
+                <div class="h-4 w-5/6 bg-[#EAE4DC]/80 mb-4"></div>
+                <div class="space-y-2">
+                  <div class="h-3 w-full bg-[#EAE4DC]/60"></div>
+                  <div class="h-3 w-4/5 bg-[#EAE4DC]/60"></div>
+                </div>
+              </div>
+              <div class="mt-6 pt-3 border-t border-[#D6D0C4] flex items-center justify-between">
+                <div class="h-3.5 w-24 bg-[#EAE4DC]"></div>
+                <div class="h-3.5 w-28 bg-[#EAE4DC]"></div>
+              </div>
+            </div>
+          }
         </div>
-        <h2 class="font-display text-xl text-[#18181B]">Active Campaigns</h2>
-        <p class="font-wysiwyg text-sm text-[#52525B] mt-2">
-          Link your characters, items, and events to campaigns and manage trusted player access.
-        </p>
+      } @else {
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          @for (world of worldStore.myWorlds(); track world.id) {
+            <a
+              [routerLink]="['/worlds', world.id]"
+              class="card-tactile flex flex-col justify-between p-6 hover:-translate-y-0.5 transition group"
+            >
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-3">
+                  <span class="px-2 py-0.5 bg-[#18181B] text-[#FAF8F5] text-xs font-bold">
+                    {{ world.system }}
+                  </span>
+                  <span
+                    [class]="
+                      world.is_public
+                        ? 'px-2 py-0.5 bg-[#1E40AF]/10 text-[#1E40AF] border border-[#1E40AF] text-xs font-bold inline-flex items-center gap-1'
+                        : 'px-2 py-0.5 bg-[#DC2626]/10 text-[#DC2626] border border-[#DC2626] text-xs font-bold inline-flex items-center gap-1'
+                    "
+                  >
+                    <app-icon [name]="world.is_public ? 'globe' : 'lock'" [size]="12" />
+                    <span>{{ world.is_public ? 'Public Wiki' : 'Private World' }}</span>
+                  </span>
+                </div>
+
+                <h3 class="font-display text-2xl text-[#18181B] group-hover:text-[#1E40AF] transition">
+                  {{ world.name }}
+                </h3>
+
+                @if (world.tagline) {
+                  <p class="font-wysiwyg text-sm italic text-[#52525B] mt-1">
+                    {{ world.tagline }}
+                  </p>
+                }
+
+                @if (world.overview) {
+                  <p class="font-wysiwyg text-xs text-[#18181B] mt-3 line-clamp-3 leading-relaxed">
+                    {{ world.overview }}
+                  </p>
+                }
+              </div>
+
+              <div class="mt-6 pt-3 border-t border-[#D6D0C4] flex items-center justify-between text-xs font-bold">
+                <span class="text-[#52525B]">By &#64;{{ auth.username() }}</span>
+                <span class="text-[#1E40AF]">Open World Folio</span>
+              </div>
+            </a>
+          } @empty {
+            <div class="md:col-span-2 lg:col-span-3 card-tactile p-8 text-center space-y-3">
+              <h3 class="font-display text-xl text-[#18181B]">No Worlds Forged Yet</h3>
+              <p class="font-wysiwyg text-sm text-[#52525B] max-w-md mx-auto">
+                Every character, relic, event, and campaign lives inside a World. Create your first World to begin chronicling.
+              </p>
+              <div class="pt-1">
+                <button type="button" (click)="openCreateWorld()" class="btn-primary">
+                  <app-icon name="plus" [size]="15" />
+                  <span>Forge Your First World</span>
+                </button>
+              </div>
+            </div>
+          }
+        </div>
+      }
+    </section>
+
+    <!-- ======================================================================
+         COMMUNITY / SHARED PUBLIC WORLDS
+         ====================================================================== -->
+    @if (!worldStore.showDashboardSkeleton() && worldStore.communityWorlds().length > 0) {
+      <section class="space-y-4 pt-4 border-t-2 border-[#18181B]">
+        <div class="flex items-center justify-between">
+          <h2 class="font-display text-xl text-[#18181B]">Shared &amp; Public Worlds</h2>
+          <span class="text-xs font-bold text-[#52525B]">Created by other DMs</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          @for (world of worldStore.communityWorlds(); track world.id) {
+            <a
+              [routerLink]="['/worlds', world.id]"
+              class="card-tactile flex flex-col justify-between p-6 hover:-translate-y-0.5 transition group"
+            >
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-3">
+                  <span class="px-2 py-0.5 bg-[#18181B] text-[#FAF8F5] text-xs font-bold">
+                    {{ world.system }}
+                  </span>
+                  @if (world.owner?.username) {
+                    <span class="text-xs font-mono font-bold text-[#1E40AF]">
+                      &#64;{{ world.owner?.username }}
+                    </span>
+                  }
+                </div>
+
+                <h3 class="font-display text-2xl text-[#18181B] group-hover:text-[#1E40AF] transition">
+                  {{ world.name }}
+                </h3>
+
+                @if (world.tagline) {
+                  <p class="font-wysiwyg text-sm italic text-[#52525B] mt-1">
+                    {{ world.tagline }}
+                  </p>
+                }
+              </div>
+
+              <div class="mt-6 pt-3 border-t border-[#D6D0C4] flex items-center justify-between text-xs font-bold">
+                <span class="text-[#52525B]">DM: {{ world.owner?.display_name || 'Chronicler' }}</span>
+                <span class="text-[#1E40AF]">Read Wiki</span>
+              </div>
+            </a>
+          }
+        </div>
       </section>
-    </div>
+    }
   </main>
 </div>

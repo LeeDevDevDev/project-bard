@@ -2,14 +2,17 @@ import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
+import { ToastStore } from '../../core/ui/toast.store';
+import { AlertComponent } from '../../shared/ui/alert';
 
 @Component({
   selector: 'app-login',
-  imports: [FormsModule],
+  imports: [FormsModule, AlertComponent],
   templateUrl: './login.html',
 })
 export class LoginComponent {
   readonly auth = inject(AuthStore);
+  private readonly toast = inject(ToastStore);
   private readonly router = inject(Router);
 
   readonly authMode = signal<'signin' | 'signup'>('signin');
@@ -32,6 +35,7 @@ export class LoginComponent {
     if (this.authMode() === 'signin') {
       const ok = await this.auth.signInWithEmail(emailVal, passVal);
       if (ok) {
+        this.toast.info('Signed in.');
         this.router.navigateByUrl(this.auth.needsOnboarding() ? '/onboarding' : '/dashboard');
       }
     } else {

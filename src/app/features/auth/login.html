@@ -19,8 +19,8 @@
         </span>
       </div>
 
-      <section class="bg-[#FAF8F5] p-6 sm:p-8">
-        <div class="mb-6">
+      <section class="bg-[#FAF8F5] p-6 sm:p-8 space-y-5">
+        <div>
           <h1 class="font-display text-2xl sm:text-3xl text-[#18181B]">
             {{ authMode() === 'signin' ? 'Enter the Archives' : 'Create Your Account' }}
           </h1>
@@ -29,16 +29,8 @@
           </p>
         </div>
 
-        @if (auth.error(); as errMsg) {
-          <div class="mb-5 p-3 border-[1.5px] border-[#DC2626] bg-[#FEF2F2] text-xs font-bold text-[#DC2626]">
-            {{ errMsg }}
-          </div>
-        }
-        @if (statusMessage(); as msg) {
-          <div class="mb-5 p-3 border-[1.5px] border-[#1E40AF] bg-blue-50 text-xs font-bold text-[#1E40AF]">
-            {{ msg }}
-          </div>
-        }
+        <app-alert [type]="'error'" [message]="auth.error()" />
+        <app-alert [type]="'info'" [message]="statusMessage()" />
 
         <button
           type="button"
@@ -67,7 +59,7 @@
           <span>Continue with Google</span>
         </button>
 
-        <div class="relative my-6 flex items-center justify-center">
+        <div class="relative flex items-center justify-center">
           <div class="border-t border-[#D6D0C4] w-full"></div>
           <span class="bg-[#FAF8F5] px-3 text-xs font-bold text-[#52525B] shrink-0">
             or use email
@@ -77,7 +69,7 @@
 
         <form (ngSubmit)="onEmailSubmit()" class="space-y-4">
           <div>
-            <label class="block text-xs font-bold text-[#18181B] mb-1">Email Address</label>
+            <label class="label-tactile">Email Address</label>
             <input
               type="email"
               name="email"
@@ -85,12 +77,12 @@
               [ngModel]="email()"
               (ngModelChange)="email.set($event)"
               placeholder="you@example.com"
-              class="w-full px-3.5 py-2.5 bg-white border-[1.5px] border-[#18181B] text-sm text-[#18181B]"
+              class="input-tactile"
             />
           </div>
 
           <div>
-            <label class="block text-xs font-bold text-[#18181B] mb-1">Password</label>
+            <label class="label-tactile">Password</label>
             <input
               type="password"
               name="password"
@@ -98,20 +90,20 @@
               [ngModel]="password()"
               (ngModelChange)="password.set($event)"
               placeholder="••••••••••••"
-              class="w-full px-3.5 py-2.5 bg-white border-[1.5px] border-[#18181B] text-sm text-[#18181B]"
+              class="input-tactile"
             />
           </div>
 
           <button
             type="submit"
             [disabled]="auth.isLoading()"
-            class="w-full py-2.5 px-4 bg-[#18181B] hover:bg-[#1E40AF] text-[#FAF8F5] text-xs font-bold transition cursor-pointer disabled:opacity-50"
+            class="btn-ink w-full py-2.5"
           >
             {{ authMode() === 'signin' ? 'Sign in with Email' : 'Create Account' }}
           </button>
         </form>
 
-        <div class="mt-6 pt-4 border-t border-[#D6D0C4] text-center text-xs text-[#52525B]">
+        <div class="pt-4 border-t border-[#D6D0C4] text-center text-xs text-[#52525B]">
           @if (authMode() === 'signin') {
             Don't have an account?
             <button

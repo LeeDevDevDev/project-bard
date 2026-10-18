@@ -2,14 +2,17 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
+import { ToastStore } from '../../core/ui/toast.store';
+import { AlertComponent } from '../../shared/ui/alert';
 
 @Component({
   selector: 'app-onboarding',
-  imports: [FormsModule],
+  imports: [FormsModule, AlertComponent],
   templateUrl: './onboarding.html',
 })
 export class OnboardingComponent implements OnInit {
   readonly auth = inject(AuthStore);
+  private readonly toast = inject(ToastStore);
   private readonly router = inject(Router);
 
   readonly displayName = signal('');
@@ -46,6 +49,7 @@ export class OnboardingComponent implements OnInit {
     });
 
     if (ok) {
+      this.toast.info(`Welcome to Bard, @${this.auth.username()}!`);
       await this.router.navigateByUrl('/dashboard');
     }
   }
