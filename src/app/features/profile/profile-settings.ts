@@ -1,0 +1,61 @@
+import { Component, effect, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { AuthStore, UserProfile } from '../../core/auth/auth.store';
+
+@Component({
+  selector: 'app-profile-settings',
+  imports: [FormsModule, RouterLink],
+  templateUrl: './profile-settings.html',
+})
+export class ProfileSettingsComponent {
+  readonly auth = inject(AuthStore);
+
+  readonly displayName = signal('');
+  readonly username = signal('');
+  readonly bio = signal('');
+  readonly statusMessage = signal<string | null>(null);
+
+  readonly searchQuery = signal('');
+  readonly searchResults = signal<UserProfile[]>([]);
+  readonly isSearching = signal(false);
+  readonly hasSearched = signal(false);
+
+  constructor() {
+    effect(() => {
+      const p = this.auth.profile();
+      if (p) {
+        this.displayName.set(p.display_name);
+        this.username.set(p.username);
+        this.bio.set(p.bio ?? '');
+      }
+    });
+  }
+
+  async onSaveProfile(): Promise<void> {
+    this.statusMessage.set(null);
+    const ok = await this.auth.saveProfile({
+      username: this.username(),
+      display_name: this.displayName(),
+      bio: this.bio(),
+    });
+
+    if (ok) {
+      this.statusMessage.set('Profile settings saved.');
+    }
+  }
+
+  async onSearchChroniclers(): Promise<void> {
+    const q = this.searchQuery().trim();
+    if (!q) {
+      this.searchResults.set([]);
+      this.hasSearched.set(false);
+      return;
+    }
+    this.isSearching.set(true);
+    const results = await this.auth.searchProfiles(q);
+    this.searchResults.set(results);
+    this.hasSearched.set(true);
+    this.isSearching.set(false);
+  }
+}

@@ -1,0 +1,67 @@
+<div class="min-h-screen flex flex-col">
+  <!-- Top Workspace Navigation -->
+  <header class="bg-[#FAF8F5] border-b-2 border-[#18181B] px-4 sm:px-8 py-3">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <span class="px-2.5 py-1 bg-[#18181B] text-[#FAF8F5] font-display text-sm tracking-tight">
+          BARD
+        </span>
+        <span class="text-xs font-bold text-[#52525B]">Archives &amp; Worlds</span>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <a
+          routerLink="/profile"
+          class="px-3 py-1.5 border-[1.5px] border-[#18181B] bg-white hover:bg-[#EAE4DC] text-xs font-bold text-[#18181B] flex items-center gap-2 transition"
+        >
+          <span>{{ auth.displayName() }}</span>
+          <span class="font-mono text-[#1E40AF]">@{{ auth.username() }}</span>
+        </a>
+        <button
+          type="button"
+          (click)="auth.signOut()"
+          class="px-3 py-1.5 border-[1.5px] border-[#18181B] bg-white hover:bg-[#DC2626] hover:text-white hover:border-[#DC2626] text-xs font-bold transition cursor-pointer"
+        >
+          Sign out
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace Area -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-6 sm:p-10">
+    <div class="mb-8 flex flex-wrap items-end justify-between gap-4 border-b-2 border-[#18181B] pb-5">
+      <div>
+        <div class="text-xs font-bold text-[#1E40AF] mb-1">CHRONICLER WORKSPACE</div>
+        <h1 class="font-display text-3xl sm:text-4xl text-[#18181B]">
+          Welcome, {{ auth.displayName() }}
+        </h1>
+        <p class="font-wysiwyg text-base text-[#52525B] mt-1">
+          Create a new World or open a shared Campaign wiki.
+        </p>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <section class="card-tactile p-6 bg-[#FAF8F5]">
+        <div class="inline-block px-2 py-0.5 bg-[#18181B] text-[#FAF8F5] text-xs font-bold mb-2">
+          WORLDS
+        </div>
+        <h2 class="font-display text-xl text-[#18181B]">Your Worlds</h2>
+        <p class="font-wysiwyg text-sm text-[#52525B] mt-2">
+          No worlds forged yet. Next up, we will add World creation and Wiki entries.
+        </p>
+      </section>
+
+      <section class="card-tactile p-6 bg-[#FAF8F5]">
+        <div class="inline-block px-2 py-0.5 bg-[#1E40AF] text-white text-xs font-bold mb-2">
+          CAMPAIGNS
+        </div>
+        <h2 class="font-display text-xl text-[#18181B]">Active Campaigns</h2>
+        <p class="font-wysiwyg text-sm text-[#52525B] mt-2">
+          Link your characters, items, and events to campaigns and manage trusted player access.
+        </p>
+      </section>
+    </div>
+  </main>
+</div>

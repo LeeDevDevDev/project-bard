@@ -1,0 +1,112 @@
+<div class="min-h-screen flex flex-col justify-between p-4 sm:p-8">
+  <header class="max-w-5xl w-full mx-auto flex items-center justify-between py-2">
+    <div class="flex items-center gap-2.5">
+      <span class="px-2.5 py-1 bg-[#18181B] text-[#FAF8F5] font-display text-sm tracking-tight">
+        BARD
+      </span>
+      <span class="text-xs font-bold text-[#52525B]">First-Time Chronicler Setup</span>
+    </div>
+    <button
+      type="button"
+      (click)="auth.signOut()"
+      class="text-xs font-bold text-[#52525B] hover:text-[#18181B] underline cursor-pointer"
+    >
+      Sign out
+    </button>
+  </header>
+
+  <main class="w-full max-w-lg mx-auto my-auto py-8">
+    <div class="card-tactile overflow-hidden">
+      <div class="bg-[#18181B] text-[#FAF8F5] px-6 py-3 flex items-center justify-between border-b-2 border-[#18181B]">
+        <span class="font-display text-sm">WELCOME TO BARD // CLAIM YOUR IDENTITY</span>
+        <span class="px-2 py-0.5 bg-[#F59E0B] text-[#18181B] text-xs font-bold">STEP 1 OF 1</span>
+      </div>
+
+      <section class="bg-[#FAF8F5] p-6 sm:p-8">
+        <div class="mb-6">
+          <h1 class="font-display text-2xl sm:text-3xl text-[#18181B]">
+            Choose Your Name &amp; Handle
+          </h1>
+          <p class="font-wysiwyg text-sm text-[#52525B] mt-1">
+            Set how other players and DMs will see and find you across Worlds and Campaigns.
+          </p>
+        </div>
+
+        @if (auth.error(); as errMsg) {
+          <div class="mb-5 p-3 border-[1.5px] border-[#DC2626] bg-[#FEF2F2] text-xs font-bold text-[#DC2626]">
+            {{ errMsg }}
+          </div>
+        }
+
+        <form (ngSubmit)="onCompleteSetup()" class="space-y-5">
+          <div>
+            <label class="block text-xs font-bold text-[#18181B] mb-1">
+              Front-Facing Display Name
+            </label>
+            <input
+              type="text"
+              name="displayName"
+              required
+              [ngModel]="displayName()"
+              (ngModelChange)="displayName.set($event)"
+              placeholder="e.g. Dungeon Master Rico"
+              class="w-full px-3.5 py-2.5 bg-white border-[1.5px] border-[#18181B] text-sm text-[#18181B]"
+            />
+            <p class="text-xs text-[#52525B] mt-1">
+              Shown on your Worlds, Campaigns, and Wiki entries. You can change this anytime.
+            </p>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-[#18181B] mb-1">
+              Unique @Username Tag
+            </label>
+            <div class="flex items-center bg-white border-[1.5px] border-[#18181B]">
+              <span class="px-3.5 py-2.5 bg-[#18181B] text-[#FAF8F5] font-mono text-sm font-bold">
+                @
+              </span>
+              <input
+                type="text"
+                name="username"
+                required
+                [ngModel]="username()"
+                (ngModelChange)="username.set($event)"
+                placeholder="rico_dm"
+                class="w-full px-3.5 py-2.5 text-sm font-mono text-[#18181B] focus:outline-none"
+              />
+            </div>
+            <p class="text-xs text-[#52525B] mt-1">
+              3–24 lowercase letters, numbers, or underscores. Used so players and DMs can find you without needing your email.
+            </p>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-[#18181B] mb-1">
+              Short Bio / Title (Optional)
+            </label>
+            <input
+              type="text"
+              name="bio"
+              [ngModel]="bio()"
+              (ngModelChange)="bio.set($event)"
+              placeholder="Worldbuilder &amp; Forever DM"
+              class="w-full px-3.5 py-2.5 bg-white border-[1.5px] border-[#18181B] text-sm text-[#18181B]"
+            />
+          </div>
+
+          <button
+            type="submit"
+            [disabled]="auth.isLoading()"
+            class="w-full py-3 px-4 bg-[#1E40AF] hover:opacity-95 text-white border-2 border-[#18181B] shadow-[3px_3px_0px_#18181B] text-sm font-bold transition cursor-pointer disabled:opacity-50"
+          >
+            {{ auth.isLoading() ? 'Saving Identity...' : 'Complete Setup & Enter Bard' }}
+          </button>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <footer class="max-w-5xl w-full mx-auto text-center py-2 text-xs text-[#52525B]">
+    Bard — Worldbuilding Wiki &amp; Campaign Notes
+  </footer>
+</div>

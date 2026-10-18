@@ -1,0 +1,180 @@
+<div class="min-h-screen flex flex-col">
+  <header class="bg-[#FAF8F5] border-b-2 border-[#18181B] px-4 sm:px-8 py-3">
+    <div class="max-w-5xl mx-auto flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <a
+          routerLink="/dashboard"
+          class="px-2.5 py-1 bg-[#18181B] text-[#FAF8F5] font-display text-sm tracking-tight"
+        >
+          BARD
+        </a>
+        <span class="text-xs font-bold text-[#52525B]">Profile Settings</span>
+      </div>
+
+      <a
+        routerLink="/dashboard"
+        class="px-3 py-1.5 border-[1.5px] border-[#18181B] bg-white hover:bg-[#EAE4DC] text-xs font-bold text-[#18181B] transition"
+      >
+        &larr; Back to Dashboard
+      </a>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-5xl w-full mx-auto p-6 sm:p-10">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- Profile Form (Cols 1-7) -->
+      <section class="lg:col-span-7 card-tactile overflow-hidden">
+        <div class="bg-[#18181B] text-[#FAF8F5] px-6 py-3 flex items-center justify-between">
+          <span class="font-display text-sm">CHRONICLER DOSSIER // PROFILE SETTINGS</span>
+          <span class="px-2 py-0.5 bg-[#F59E0B] text-[#18181B] text-xs font-bold">
+            @{{ auth.username() }}
+          </span>
+        </div>
+
+        <div class="p-6 sm:p-8 space-y-6 bg-[#FAF8F5]">
+          @if (auth.error(); as errMsg) {
+            <div class="p-3 border-[1.5px] border-[#DC2626] bg-[#FEF2F2] text-xs font-bold text-[#DC2626]">
+              {{ errMsg }}
+            </div>
+          }
+          @if (statusMessage(); as msg) {
+            <div class="p-3 border-[1.5px] border-[#1E40AF] bg-blue-50 text-xs font-bold text-[#1E40AF]">
+              {{ msg }}
+            </div>
+          }
+
+          <div class="flex items-center gap-4 border-b-2 border-[#18181B] pb-5">
+            @if (auth.avatarUrl(); as avatar) {
+              <img
+                [src]="avatar"
+                alt="Profile avatar"
+                class="w-16 h-16 border-2 border-[#18181B] object-cover"
+              />
+            } @else {
+              <div class="w-16 h-16 border-2 border-[#18181B] bg-[#1E40AF] text-white font-display text-2xl flex items-center justify-center">
+                {{ auth.displayName().slice(0, 1).toUpperCase() }}
+              </div>
+            }
+            <div>
+              <div class="text-xs font-mono font-bold text-[#1E40AF]">@{{ auth.username() }}</div>
+              <h1 class="font-display text-2xl text-[#18181B]">{{ auth.displayName() }}</h1>
+              <p class="text-xs text-[#52525B]">{{ auth.user()?.email }}</p>
+            </div>
+          </div>
+
+          <form (ngSubmit)="onSaveProfile()" class="space-y-4">
+            <div>
+              <label class="block text-xs font-bold text-[#18181B] mb-1">
+                Front-Facing Display Name
+              </label>
+              <input
+                type="text"
+                name="displayName"
+                required
+                [ngModel]="displayName()"
+                (ngModelChange)="displayName.set($event)"
+                class="w-full px-3.5 py-2.5 bg-white border-[1.5px] border-[#18181B] text-sm text-[#18181B]"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-[#18181B] mb-1">
+                Unique @Username Tag
+              </label>
+              <div class="flex items-center bg-white border-[1.5px] border-[#18181B]">
+                <span class="px-3.5 py-2.5 bg-[#18181B] text-[#FAF8F5] font-mono text-sm font-bold">
+                  @
+                </span>
+                <input
+                  type="text"
+                  name="username"
+                  required
+                  [ngModel]="username()"
+                  (ngModelChange)="username.set($event)"
+                  class="w-full px-3.5 py-2.5 text-sm font-mono text-[#18181B] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-[#18181B] mb-1">Bio / Title</label>
+              <input
+                type="text"
+                name="bio"
+                [ngModel]="bio()"
+                (ngModelChange)="bio.set($event)"
+                class="w-full px-3.5 py-2.5 bg-white border-[1.5px] border-[#18181B] text-sm text-[#18181B]"
+              />
+            </div>
+
+            <div class="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                (click)="auth.signOut()"
+                class="px-4 py-2 border-[1.5px] border-[#18181B] bg-white hover:bg-[#DC2626] hover:text-white hover:border-[#DC2626] text-xs font-bold transition cursor-pointer"
+              >
+                Sign out
+              </button>
+
+              <button
+                type="submit"
+                [disabled]="auth.isLoading()"
+                class="px-5 py-2.5 bg-[#1E40AF] text-white border-[1.5px] border-[#18181B] shadow-[2px_2px_0px_#18181B] text-xs font-bold hover:opacity-95 cursor-pointer disabled:opacity-50"
+              >
+                {{ auth.isLoading() ? 'Saving...' : 'Save Changes' }}
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- @Username Directory Lookup (Cols 8-12) -->
+      <aside class="lg:col-span-5 card-tactile overflow-hidden bg-[#FAF8F5]">
+        <div class="bg-[#1E40AF] text-white px-5 py-3 flex items-center justify-between border-b-2 border-[#18181B]">
+          <span class="font-display text-sm">DIRECTORY // @TAG LOOKUP</span>
+        </div>
+
+        <div class="p-6 space-y-4">
+          <p class="text-xs text-[#52525B] leading-relaxed">
+            Find other DMs or Players by their <strong>@username</strong> or display name.
+          </p>
+
+          <form (ngSubmit)="onSearchChroniclers()" class="flex gap-2">
+            <input
+              type="text"
+              name="searchQuery"
+              [ngModel]="searchQuery()"
+              (ngModelChange)="searchQuery.set($event)"
+              placeholder="Search @username or name..."
+              class="flex-1 px-3 py-2 bg-white border-[1.5px] border-[#18181B] text-xs text-[#18181B]"
+            />
+            <button
+              type="submit"
+              [disabled]="isSearching()"
+              class="px-3.5 py-2 bg-[#18181B] text-[#FAF8F5] text-xs font-bold hover:bg-[#1E40AF] transition cursor-pointer"
+            >
+              Search
+            </button>
+          </form>
+
+          @if (hasSearched()) {
+            <div class="space-y-2 pt-2">
+              @for (item of searchResults(); track item.id) {
+                <div class="p-3 bg-white border border-[#18181B] flex items-center justify-between">
+                  <div>
+                    <div class="text-xs font-bold text-[#18181B]">{{ item.display_name }}</div>
+                    <div class="text-xs font-mono font-bold text-[#1E40AF]">@{{ item.username }}</div>
+                  </div>
+                </div>
+              } @empty {
+                <div class="p-3 bg-[#EAE4DC] border border-[#18181B] text-xs text-[#52525B]">
+                  No Chroniclers matched "{{ searchQuery() }}".
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
