@@ -95,6 +95,11 @@ export const routes: Routes = [
       import('./features/profile/profile-settings').then((m) => m.ProfileSettingsComponent),
   },
   {
+    path: 'invite/:token',
+    loadComponent: () =>
+      import('./features/worlds/world-invite').then((m) => m.WorldInviteComponent),
+  },
+  {
     path: '**',
     redirectTo: 'dashboard',
   },

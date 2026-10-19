@@ -5,11 +5,12 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthStore, UserProfile } from '../../core/auth/auth.store';
 import { AlertComponent } from '../../shared/ui/alert';
 import { IconComponent, IconName } from '../../shared/ui/icon';
+import { UserMenuComponent } from '../../shared/ui/user-menu';
 import { slugify, WorldPageRecord, WorldRecord, WorldStore } from '../worlds/world.store';
 
 @Component({
   selector: 'app-user-profile',
-  imports: [FormsModule, RouterLink, DatePipe, AlertComponent, IconComponent],
+  imports: [FormsModule, RouterLink, DatePipe, AlertComponent, IconComponent, UserMenuComponent],
   templateUrl: './user-profile.html',
 })
 export class UserProfileComponent implements OnInit {
@@ -22,6 +23,9 @@ export class UserProfileComponent implements OnInit {
   readonly profile = signal<UserProfile | null>(null);
   readonly worlds = signal<WorldRecord[]>([]);
   readonly allPages = signal<{ page: WorldPageRecord; world: WorldRecord }[]>([]);
+  readonly followers = signal<UserProfile[]>([]);
+  readonly following = signal<UserProfile[]>([]);
+  readonly activeFollowDrawer = signal<'followers' | 'following' | null>(null);
   readonly error = signal<string | null>(null);
 
   readonly showAllWorlds = signal(false);
@@ -35,6 +39,12 @@ export class UserProfileComponent implements OnInit {
     const currentId = this.auth.user()?.id;
     const viewedId = this.profile()?.id;
     return Boolean(currentId && viewedId && currentId === viewedId);
+  });
+
+  readonly isFollowingProfile = computed(() => {
+    const p = this.profile();
+    if (!p) return false;
+    return this.worldStore.isFollowingUser(p.id);
   });
 
   readonly isRestrictedPrivateProfile = computed(() => {
@@ -79,6 +89,9 @@ export class UserProfileComponent implements OnInit {
       this.profile.set(null);
       this.worlds.set([]);
       this.allPages.set([]);
+      this.followers.set([]);
+      this.following.set([]);
+      this.activeFollowDrawer.set(null);
       this.showAllWorlds.set(false);
       this.showAllPages.set(false);
       this.pageSearchQuery.set('');
@@ -98,18 +111,50 @@ export class UserProfileComponent implements OnInit {
       }
 
       const isOwner = this.auth.user()?.id === resolvedProfile.id;
+
+      // Always load follower & following counts
+      const followListsPromise = this.worldStore.fetchProfileFollowLists(resolvedProfile.id);
+
       if (resolvedProfile.is_private && !isOwner) {
+        const followLists = await followListsPromise;
+        this.followers.set(followLists.followers);
+        this.following.set(followLists.following);
         this.isLoading.set(false);
         return;
       }
 
-      const { worlds, pages } = await this.worldStore.fetchProfileWorldsAndRecentPages(
-        resolvedProfile.id
-      );
+      const [{ worlds, pages }, followLists] = await Promise.all([
+        this.worldStore.fetchProfileWorldsAndRecentPages(resolvedProfile.id),
+        followListsPromise,
+      ]);
+
       this.worlds.set(worlds);
       this.allPages.set(pages);
+      this.followers.set(followLists.followers);
+      this.following.set(followLists.following);
       this.isLoading.set(false);
     });
+  }
+
+  async onToggleFollow(): Promise<void> {
+    const p = this.profile();
+    const currentProfile = this.auth.profile();
+    if (!p || this.isOwnProfile()) return;
+
+    const nowFollowing = await this.worldStore.toggleFollowUser(p);
+    if (currentProfile) {
+      if (nowFollowing) {
+        this.followers.update((list) =>
+          list.some((u) => u.id === currentProfile.id) ? list : [currentProfile, ...list]
+        );
+      } else {
+        this.followers.update((list) => list.filter((u) => u.id !== currentProfile.id));
+      }
+    }
+  }
+
+  toggleFollowDrawer(tab: 'followers' | 'following'): void {
+    this.activeFollowDrawer.update((curr) => (curr === tab ? null : tab));
   }
 
   /**

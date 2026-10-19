@@ -2,12 +2,13 @@ import { Component, computed, effect, inject, OnInit, signal } from '@angular/co
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { AuthStore } from '../../core/auth/auth.store';
+import { AuthStore, UserProfile } from '../../core/auth/auth.store';
 import { ToastStore } from '../../core/ui/toast.store';
 import { AlertComponent } from '../../shared/ui/alert';
 import { FolioEditorComponent, WikiLinkTarget } from '../../shared/ui/folio-editor';
 import { IconComponent, IconName } from '../../shared/ui/icon';
-import { CategoryGroup, InfoboxSection, WorldPageRecord, WorldStore } from './world.store';
+import { UserMenuComponent } from '../../shared/ui/user-menu';
+import { CategoryGroup, InfoboxSection, slugify, WorldPageRecord, WorldStore } from './world.store';
 
 export interface TocItem {
   id: string;
@@ -17,7 +18,7 @@ export interface TocItem {
 
 @Component({
   selector: 'app-world-detail',
-  imports: [FormsModule, RouterLink, AlertComponent, IconComponent, FolioEditorComponent],
+  imports: [FormsModule, RouterLink, AlertComponent, IconComponent, FolioEditorComponent, UserMenuComponent],
   templateUrl: './world-detail.html',
 })
 export class WorldDetailComponent implements OnInit {
@@ -29,12 +30,18 @@ export class WorldDetailComponent implements OnInit {
   readonly worldStore = inject(WorldStore);
 
   private loadedWorldId: string | null = null;
+  private sidebarSearchTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Sidebar search filter & collapsed-by-default category state
   readonly archiveSearch = signal('');
   readonly expandedCategories = signal<Set<string>>(new Set());
-  readonly expandedFullCategories = signal<Set<string>>(new Set());
-  readonly sidebarCategoryPageLimit = 15;
+
+  // World Members Add/Search State
+  readonly isAddingMember = signal(false);
+  readonly memberSearchQuery = signal('');
+  readonly memberSearchResults = signal<UserProfile[]>([]);
+  readonly isSearchingMembers = signal(false);
+  readonly memberHighlightIndex = signal(0);
 
   // Active reading tab on a Wiki Page ('public' = Public Wiki, 'secret' = Secret Notes)
   readonly activeLayerTab = signal<'public' | 'secret'>('public');
@@ -84,6 +91,13 @@ export class WorldDetailComponent implements OnInit {
   );
 
   /**
+   * Top 8 recent pages for the World Overview page preview.
+   */
+  readonly overviewRecentPages = computed<WorldPageRecord[]>(() =>
+    this.worldStore.activeWorldPages().slice(0, 8)
+  );
+
+  /**
    * List of wiki pages in this World passed to the WYSIWYG editor for right-click internal linking.
    */
   readonly wikiLinkTargets = computed<WikiLinkTarget[]>(() =>
@@ -106,68 +120,212 @@ export class WorldDetailComponent implements OnInit {
   });
 
   /**
-   * Filters the dynamic sidebar category groups by the search query or active tag filter.
+   * Filters the dynamic sidebar category groups by the search query or returns the lazy-loaded category groups.
    */
   readonly filteredCategoryGroups = computed<CategoryGroup[]>(() => {
     const query = this.archiveSearch().trim().toLowerCase();
     const groups = this.worldStore.pagesByCategory();
     if (!query) return groups;
 
-    return groups
-      .map((group) => ({
-        category: group.category,
-        pages: group.pages.filter(
-          (p) =>
-            p.title.toLowerCase().includes(query) ||
-            p.category.toLowerCase().includes(query) ||
-            p.subtitle.toLowerCase().includes(query) ||
-            p.tags.some((t) => t.toLowerCase().includes(query))
-        ),
+    const serverResults = this.worldStore.sidebarSearchResults();
+    const candidatePool = serverResults ?? this.worldStore.activeWorldPages();
+    const matchedPages = candidatePool.filter(
+      (p) =>
+        p.title.toLowerCase().includes(query) ||
+        p.category.toLowerCase().includes(query) ||
+        p.subtitle.toLowerCase().includes(query) ||
+        p.tags.some((t) => t.toLowerCase().includes(query))
+    );
+
+    const byCat = new Map<string, WorldPageRecord[]>();
+    for (const p of matchedPages) {
+      const cat = (p.category || 'Uncategorized').trim();
+      const list = byCat.get(cat) ?? [];
+      list.push(p);
+      byCat.set(cat, list);
+    }
+
+    return Array.from(byCat.entries())
+      .map(([category, pages]) => ({
+        category,
+        totalCount: pages.length,
+        pages,
+        isLoading: false,
+        hasLoaded: true,
+        hasMore: false,
       }))
-      .filter((group) => group.pages.length > 0);
+      .sort((a, b) => a.category.localeCompare(b.category));
   });
+
+  onSidebarSearchChange(query: string): void {
+    this.archiveSearch.set(query);
+    if (this.sidebarSearchTimer) {
+      clearTimeout(this.sidebarSearchTimer);
+    }
+    const clean = (query ?? '').trim();
+    if (!clean) {
+      void this.worldStore.searchSidebarPages('');
+      return;
+    }
+    this.sidebarSearchTimer = setTimeout(() => {
+      void this.worldStore.searchSidebarPages(clean);
+    }, 180);
+  }
 
   /**
    * Categories are collapsed by default so the sidebar stays clean,
-   * and open when clicked or when searching.
+   * and lazy-load their pages from Supabase when clicked!
    */
   toggleCategoryCollapse(category: string): void {
+    const key = (category ?? '').trim();
+    if (!key) return;
+    let shouldLoad = false;
     this.expandedCategories.update((prev) => {
       const next = new Set(prev);
-      if (next.has(category)) {
-        next.delete(category);
+      if (next.has(key)) {
+        next.delete(key);
       } else {
-        next.add(category);
+        next.add(key);
+        shouldLoad = true;
       }
       return next;
     });
+
+    if (shouldLoad) {
+      void this.worldStore.ensureCategoryLoaded(key);
+    }
   }
 
   isCategoryCollapsed(category: string): boolean {
     if (this.archiveSearch().trim()) return false;
-    return !this.expandedCategories().has(category);
+    const key = (category ?? '').trim();
+    return !this.expandedCategories().has(key);
   }
 
-  visiblePagesForCategory(group: CategoryGroup): WorldPageRecord[] {
-    if (this.archiveSearch().trim() || this.expandedFullCategories().has(group.category)) {
-      return group.pages;
+  loadMoreInCategory(category: string): void {
+    const key = (category ?? '').trim();
+    if (!key) return;
+    void this.worldStore.loadMoreInCategory(key);
+  }
+
+  // ============================================================================
+  // WORLD MEMBERS SEARCH & MANAGEMENT METHODS
+  // ============================================================================
+  toggleAddMemberPanel(): void {
+    const next = !this.isAddingMember();
+    this.isAddingMember.set(next);
+    this.memberSearchQuery.set('');
+    this.memberSearchResults.set([]);
+    this.memberHighlightIndex.set(0);
+  }
+
+  async onMemberSearchChange(query: string): Promise<void> {
+    this.memberSearchQuery.set(query);
+    this.memberHighlightIndex.set(0);
+    const clean = query.trim();
+    if (!clean) {
+      this.memberSearchResults.set([]);
+      this.isSearchingMembers.set(false);
+      return;
     }
-    return group.pages.slice(0, this.sidebarCategoryPageLimit);
+
+    this.isSearchingMembers.set(true);
+    const results = await this.auth.searchProfiles(clean);
+    const ownerId = this.worldStore.activeWorld()?.owner_id;
+    const existingIds = new Set(this.worldStore.activeWorldMembers().map((m) => m.id));
+
+    const filtered = results.filter((u) => u.id !== ownerId && !existingIds.has(u.id));
+    this.memberSearchResults.set(filtered);
+    this.isSearchingMembers.set(false);
   }
 
-  hasMorePagesInCategory(group: CategoryGroup): boolean {
-    if (this.archiveSearch().trim() || this.expandedFullCategories().has(group.category)) {
-      return false;
+  onMemberSearchKeydown(event: KeyboardEvent): void {
+    const matches = this.memberSearchResults();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.isAddingMember.set(false);
+      return;
     }
-    return group.pages.length > this.sidebarCategoryPageLimit;
+    if (matches.length === 0) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+      }
+      return;
+    }
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      this.memberHighlightIndex.update((i) => (i + 1) % matches.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      this.memberHighlightIndex.update((i) => (i - 1 + matches.length) % matches.length);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      const idx = Math.min(this.memberHighlightIndex(), matches.length - 1);
+      const chosen = matches[idx];
+      if (chosen) {
+        this.onAddMember(chosen);
+      }
+    }
   }
 
-  expandAllInCategory(category: string): void {
-    this.expandedFullCategories.update((prev) => {
-      const next = new Set(prev);
-      next.add(category);
-      return next;
-    });
+  async onAddMember(profile: UserProfile): Promise<void> {
+    this.memberSearchQuery.set('');
+    this.memberSearchResults.set([]);
+    this.isAddingMember.set(false);
+    await this.worldStore.addWorldMember(profile);
+  }
+
+  async onRemoveMember(memberId: string): Promise<void> {
+    await this.worldStore.removeWorldMember(memberId);
+  }
+
+  readonly isResettingInviteLink = signal(false);
+  readonly hasCopiedInviteLink = signal(false);
+
+  async onCopyInviteLink(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const token = await this.worldStore.ensureActiveWorldInviteToken();
+    if (!token) return;
+
+    const url = `${window.location.origin}/invite/${token}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      this.hasCopiedInviteLink.set(true);
+      this.toast.info('World invite link copied to clipboard!');
+      setTimeout(() => this.hasCopiedInviteLink.set(false), 2500);
+    } catch {
+      this.toast.info(`Invite link: ${url}`);
+    }
+  }
+
+  async onResetInviteLink(): Promise<void> {
+    const active = this.worldStore.activeWorld();
+    if (!active || this.isResettingInviteLink()) return;
+
+    this.isResettingInviteLink.set(true);
+    await this.worldStore.resetWorldInviteLink(active.id, false);
+    this.isResettingInviteLink.set(false);
+  }
+
+  readonly isConfirmingLeaveWorld = signal(false);
+  readonly isLeavingWorld = signal(false);
+
+  async onConfirmLeaveWorld(): Promise<void> {
+    const active = this.worldStore.activeWorld();
+    if (!active || this.isLeavingWorld()) return;
+
+    const wasPublic = active.is_public;
+    this.isLeavingWorld.set(true);
+    const ok = await this.worldStore.leaveActiveWorld();
+    this.isLeavingWorld.set(false);
+
+    if (ok) {
+      this.isConfirmingLeaveWorld.set(false);
+      if (!wasPublic) {
+        await this.router.navigateByUrl('/dashboard');
+      }
+    }
   }
 
   readonly hasActivePageSecretNotes = computed(() => {
@@ -258,11 +416,29 @@ export class WorldDetailComponent implements OnInit {
       const isDifferentWorld = !this.worldStore.matchesActiveWorld(worldParam, ownerParam);
 
       if (isDifferentWorld) {
-        this.expandedCategories.set(new Set());
+        const prevWorldId = this.loadedWorldId;
         await this.worldStore.loadWorldById(worldParam, pageParam, ownerParam);
-        this.loadedWorldId = this.worldStore.activeWorld()?.id ?? null;
+        const nextWorldId = this.worldStore.activeWorld()?.id ?? null;
+        if (nextWorldId !== prevWorldId) {
+          this.expandedCategories.set(new Set());
+          this.isAddingMember.set(false);
+          this.isConfirmingLeaveWorld.set(false);
+        }
+        this.loadedWorldId = nextWorldId;
       } else {
         await this.worldStore.selectPage(pageParam);
+      }
+
+      // Auto-expand the category of the currently viewed page in the sidebar
+      const currentPage = this.worldStore.activePage();
+      if (currentPage?.category) {
+        const catKey = currentPage.category.trim();
+        this.expandedCategories.update((prev) => {
+          if (prev.has(catKey)) return prev;
+          const next = new Set(prev);
+          next.add(catKey);
+          return next;
+        });
       }
 
       // Automatically normalize UUID or redirected URLs in the address bar to `/worlds/:username/:worldSlug`
@@ -331,14 +507,12 @@ export class WorldDetailComponent implements OnInit {
 
     let text = this.escapeHtml(raw);
 
-    // 1. Replace [[Page Title]] syntax
+    // 1. Replace [[Page Title]] syntax (supports both loaded pages and server-resolved slugs)
     text = text.replace(/\[\[([^\]]+)\]\]/g, (_m, innerTitle: string) => {
       const cleanTitle = innerTitle.trim();
       const found = pages.find((p) => p.title.toLowerCase() === cleanTitle.toLowerCase());
-      if (found) {
-        return saveToken(`<a href="#page:${found.id}" class="wiki-link">${cleanTitle}</a>`);
-      }
-      return cleanTitle;
+      const targetRef = found ? found.id : slugify(cleanTitle);
+      return saveToken(`<a href="#page:${targetRef}" class="wiki-link">${cleanTitle}</a>`);
     });
 
     // 2. Replace [Label](url) syntax
@@ -653,6 +827,10 @@ export class WorldDetailComponent implements OnInit {
     if (key === 'value') {
       this.focusedInfoboxField.set({ secIdx: sectionIndex, fieldIdx: fieldIndex });
       this.infoboxHighlightIndex.set(0);
+      const draft = this.getTrailingDraftSegment(val);
+      if (draft.length >= 2) {
+        void this.worldStore.searchPagesForWikiLink(draft);
+      }
     }
     this.pageInfobox.update((sections) =>
       sections.map((sec, i) =>
@@ -704,6 +882,9 @@ export class WorldDetailComponent implements OnInit {
   onInfoboxPickerSearchChange(val: string): void {
     this.infoboxLinkSearchQuery.set(val);
     this.infoboxHighlightIndex.set(0);
+    if (val.trim().length >= 2) {
+      void this.worldStore.searchPagesForWikiLink(val.trim());
+    }
   }
 
   onInfoboxPickerSearchKeydown(

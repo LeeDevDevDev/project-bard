@@ -10,25 +10,103 @@
       </div>
 
       <div class="flex items-center gap-3">
-        <a [routerLink]="['/users', auth.username()]" class="btn-secondary">
-          <app-icon name="user" [size]="14" />
-          <span>{{ auth.displayName() }}</span>
-          <span class="font-mono text-[#1E40AF]">&#64;{{ auth.username() }}</span>
-        </a>
-        <button
-          type="button"
-          (click)="auth.signOut()"
-          class="btn-secondary hover:bg-[#DC2626] hover:text-white hover:border-[#DC2626]"
-        >
-          <app-icon name="log-out" [size]="14" />
-          <span>Sign out</span>
-        </button>
+        @if (worldStore.pendingInvitePreview(); as pendingInv) {
+          <a
+            [routerLink]="['/invite', pendingInv.token]"
+            class="px-2.5 py-1.5 bg-[#F59E0B] border-[1.5px] border-[#18181B] text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5 shadow-[2px_2px_0px_#18181B]"
+            title="You have a pending World Invitation"
+          >
+            <app-icon name="bell" [size]="13" />
+            <span>1 Invite</span>
+          </a>
+        }
+        <app-user-menu />
       </div>
     </div>
   </header>
 
   <!-- Main Workspace Area -->
   <main class="flex-1 max-w-7xl w-full mx-auto p-6 sm:p-10 space-y-8">
+    <!-- ======================================================================
+         PENDING WORLD INVITATION NOTIFICATION BANNER
+         ====================================================================== -->
+    @if (worldStore.pendingInvitePreview(); as inv) {
+      <section class="card-tactile overflow-hidden bg-[#FAF8F5]">
+        <div
+          class="bg-[#18181B] text-[#FAF8F5] px-5 py-2.5 border-b-2 border-[#18181B] flex flex-wrap items-center justify-between gap-2"
+        >
+          <div class="flex items-center gap-2 font-display text-xs uppercase tracking-wider">
+            <span class="w-2 h-2 rounded-full bg-[#F59E0B]"></span>
+            <app-icon name="bell" [size]="13" />
+            <span>Pending World Invitation</span>
+          </div>
+          <span class="px-2 py-0.5 bg-[#F59E0B] text-[#18181B] font-mono font-bold text-[10px] uppercase">
+            {{ inv.system }}
+          </span>
+        </div>
+
+        <div class="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5 bg-[#FEF3C7]/35">
+          <div class="flex items-start gap-3.5 min-w-0">
+            <div
+              class="w-10 h-10 border-2 border-[#18181B] bg-[#F59E0B] text-[#18181B] font-display text-sm flex items-center justify-center shrink-0 overflow-hidden mt-0.5"
+            >
+              @if (inv.owner_avatar_url) {
+                <img [src]="inv.owner_avatar_url" alt="" class="w-full h-full object-cover" />
+              } @else {
+                {{ (inv.owner_display_name || inv.owner_username).slice(0, 1).toUpperCase() }}
+              }
+            </div>
+            <div class="space-y-1 min-w-0">
+              <div class="text-xs text-[#52525B]">
+                <span class="font-bold text-[#18181B]">{{ inv.owner_display_name }}</span>
+                <span class="font-mono font-bold text-[#1E40AF] ml-1">
+                  &#64;{{ inv.owner_username }}
+                </span>
+                invited you to become a member of:
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-display text-xl text-[#18181B]">{{ inv.world_name }}</span>
+                <span
+                  class="px-1.5 py-0.5 bg-white border border-[#18181B] text-[10px] font-mono font-bold text-[#18181B] inline-flex items-center gap-1"
+                >
+                  <app-icon [name]="inv.is_public ? 'globe' : 'lock'" [size]="10" />
+                  <span>{{ inv.is_public ? 'Public Wiki' : 'Private' }}</span>
+                </span>
+              </div>
+              @if (inv.tagline) {
+                <p class="font-wysiwyg text-xs text-[#52525B] line-clamp-2">
+                  {{ inv.tagline }}
+                </p>
+              }
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              (click)="onAcceptPendingInvite()"
+              [disabled]="worldStore.isProcessingInvite()"
+              class="btn-primary cursor-pointer"
+            >
+              <app-icon name="check" [size]="14" />
+              <span>
+                {{ worldStore.isProcessingInvite() ? 'Joining...' : 'Accept & Join World' }}
+              </span>
+            </button>
+            <button
+              type="button"
+              (click)="onDeclinePendingInvite()"
+              [disabled]="worldStore.isProcessingInvite()"
+              class="btn-secondary cursor-pointer"
+            >
+              <app-icon name="x" [size]="14" />
+              <span>Decline</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    }
+
     <!-- Header Banner -->
     <div class="flex flex-wrap items-end justify-between gap-4 border-b-2 border-[#18181B] pb-5">
       <div>
@@ -263,12 +341,215 @@
     </section>
 
     <!-- ======================================================================
+         FOLLOWING UPDATES FEED (RECENT PAGE & WORLD UPDATES FROM PEOPLE YOU FOLLOW)
+         ====================================================================== -->
+    @if (!worldStore.showDashboardSkeleton() && worldStore.followingActivityFeed().length > 0) {
+      <section class="space-y-4 pt-4 border-t-2 border-[#18181B]">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <h2 class="font-display text-xl text-[#18181B]">Following Updates</h2>
+            <span class="px-2 py-0.5 bg-[#F59E0B]/30 border border-[#18181B] text-xs font-mono font-bold text-[#18181B]">
+              {{ worldStore.followingActivityFeed().length }}
+            </span>
+          </div>
+          <span class="text-xs font-bold text-[#52525B]">
+            Recent world &amp; page activity from creators you follow
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          @for (item of visibleActivityFeed(); track item.id) {
+            <a
+              [routerLink]="activityLinkCommands(item)"
+              class="card-tactile p-4 bg-[#FAF8F5] hover:bg-white hover:-translate-y-0.5 transition flex items-start justify-between gap-4 group"
+            >
+              <div class="flex items-start gap-3 min-w-0 flex-1">
+                <div class="w-8 h-8 border border-[#18181B] bg-[#1E40AF] text-white font-display text-xs flex items-center justify-center shrink-0 overflow-hidden mt-0.5">
+                  @if (item.actorAvatarUrl) {
+                    <img [src]="item.actorAvatarUrl" alt="" class="w-full h-full object-cover" />
+                  } @else {
+                    {{ (item.actorDisplayName || item.actorUsername).slice(0, 1).toUpperCase() }}
+                  }
+                </div>
+
+                <div class="space-y-1 min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5 flex-wrap text-xs">
+                    <span class="font-bold text-[#18181B]">{{ item.actorDisplayName }}</span>
+                    <span class="font-mono font-bold text-[#1E40AF]">&#64;{{ item.actorUsername }}</span>
+                    <span class="text-[#52525B]">&bull;</span>
+                    @if (item.kind === 'page' && item.page; as p) {
+                      <span
+                        [class]="
+                          item.isNew
+                            ? 'px-1.5 py-0.5 bg-[#F59E0B] border border-[#18181B] text-[#18181B] text-[10px] font-mono font-bold uppercase'
+                            : 'px-1.5 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-[#18181B] text-[10px] font-mono font-bold uppercase'
+                        "
+                      >
+                        {{ item.isNew ? 'New Page' : 'Updated Page' }}
+                      </span>
+                      <span class="px-1.5 py-0.5 bg-[#18181B] text-[#FAF8F5] text-[10px] font-bold inline-flex items-center gap-1 uppercase">
+                        <app-icon [name]="categoryIcon(p.category)" [size]="10" />
+                        <span>{{ p.category }}</span>
+                      </span>
+                    } @else {
+                      <span
+                        [class]="
+                          item.isNew
+                            ? 'px-1.5 py-0.5 bg-[#F59E0B] border border-[#18181B] text-[#18181B] text-[10px] font-mono font-bold uppercase'
+                            : 'px-1.5 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-[#18181B] text-[10px] font-mono font-bold uppercase'
+                        "
+                      >
+                        {{ item.isNew ? 'New World' : 'Updated World' }}
+                      </span>
+                    }
+                  </div>
+
+                  @if (item.kind === 'page' && item.page; as p) {
+                    <h3 class="font-display text-base text-[#18181B] group-hover:text-[#1E40AF] truncate">
+                      {{ p.title }}
+                    </h3>
+                    <div class="flex items-center gap-2 text-xs text-[#52525B] truncate">
+                      <span>in <strong class="text-[#18181B]">{{ item.world.name }}</strong></span>
+                      @if (p.subtitle) {
+                        <span>&mdash;</span>
+                        <span class="font-wysiwyg italic truncate">{{ p.subtitle }}</span>
+                      }
+                    </div>
+                  } @else {
+                    <h3 class="font-display text-base text-[#18181B] group-hover:text-[#1E40AF] truncate">
+                      {{ item.world.name }}
+                    </h3>
+                    @if (item.world.tagline) {
+                      <p class="font-wysiwyg text-xs italic text-[#52525B] truncate">
+                        {{ item.world.tagline }}
+                      </p>
+                    }
+                  }
+                </div>
+              </div>
+
+              <div class="text-right shrink-0">
+                <div class="text-[11px] font-mono text-[#52525B]">
+                  {{ item.updated_at | date: 'MMM d, h:mm a' }}
+                </div>
+                <span class="text-xs font-bold text-[#1E40AF] group-hover:underline mt-1 inline-block">
+                  Open &rarr;
+                </span>
+              </div>
+            </a>
+          }
+        </div>
+
+        @if (worldStore.followingActivityFeed().length > initialActivityLimit) {
+          <div class="text-center pt-1">
+            <button
+              type="button"
+              (click)="showAllActivity.set(!showAllActivity())"
+              class="btn-secondary text-xs cursor-pointer"
+            >
+              <span>
+                {{
+                  showAllActivity()
+                    ? 'Show Recent Updates Only'
+                    : 'View all ' + worldStore.followingActivityFeed().length + ' Updates'
+                }}
+              </span>
+            </button>
+          </div>
+        }
+      </section>
+    }
+
+    <!-- ======================================================================
+         FOLLOWED & MEMBER WORLDS
+         ====================================================================== -->
+    @if (!worldStore.showDashboardSkeleton() && worldStore.followedWorlds().length > 0) {
+      <section class="space-y-4 pt-4 border-t-2 border-[#18181B]">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <h2 class="font-display text-xl text-[#18181B]">Followed Worlds</h2>
+            <span class="px-2 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-xs font-mono font-bold text-[#18181B]">
+              {{ worldStore.followedWorlds().length }}
+            </span>
+          </div>
+          <span class="text-xs font-bold text-[#52525B]">
+            From people you follow &amp; worlds you belong to
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          @for (world of worldStore.followedWorlds(); track world.id) {
+            <div class="card-tactile flex flex-col justify-between p-6 hover:-translate-y-0.5 transition group">
+              <a [routerLink]="worldStore.worldRouteCommands(world)" class="block">
+                <div class="flex items-center justify-between gap-2 mb-3 flex-wrap">
+                  <div class="flex items-center gap-1.5">
+                    <span class="px-2 py-0.5 bg-[#18181B] text-[#FAF8F5] text-xs font-bold">
+                      {{ world.system }}
+                    </span>
+                    @if (isMemberOfWorld(world)) {
+                      <span class="px-2 py-0.5 bg-[#F59E0B] border border-[#18181B] text-[#18181B] text-[11px] font-bold">
+                        Member
+                      </span>
+                    } @else {
+                      <span class="px-2 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-[#18181B] text-[11px] font-bold">
+                        Following
+                      </span>
+                    }
+                  </div>
+                  <span
+                    [class]="
+                      world.is_public
+                        ? 'px-2 py-0.5 bg-[#1E40AF]/10 text-[#1E40AF] border border-[#1E40AF] text-xs font-bold inline-flex items-center gap-1'
+                        : 'px-2 py-0.5 bg-[#DC2626]/10 text-[#DC2626] border border-[#DC2626] text-xs font-bold inline-flex items-center gap-1'
+                    "
+                  >
+                    <app-icon [name]="world.is_public ? 'globe' : 'lock'" [size]="12" />
+                    <span>{{ world.is_public ? 'Public Wiki' : 'Private World' }}</span>
+                  </span>
+                </div>
+
+                <h3 class="font-display text-2xl text-[#18181B] group-hover:text-[#1E40AF] transition">
+                  {{ world.name }}
+                </h3>
+
+                @if (world.tagline) {
+                  <p class="font-wysiwyg text-sm italic text-[#52525B] mt-1">
+                    {{ world.tagline }}
+                  </p>
+                }
+
+                @if (world.overview) {
+                  <p class="font-wysiwyg text-xs text-[#18181B] mt-3 line-clamp-3 leading-relaxed">
+                    {{ world.overview }}
+                  </p>
+                }
+              </a>
+
+              <div class="mt-6 pt-3 border-t border-[#D6D0C4] flex items-center justify-between text-xs font-bold">
+                <a
+                  [routerLink]="['/users', worldStore.worldOwnerUsername(world)]"
+                  class="text-[#52525B] hover:text-[#1E40AF] truncate"
+                >
+                  <span class="text-[#18181B]">{{ world.owner?.display_name || 'Chronicler' }}</span>
+                  <span class="font-mono text-[#1E40AF] ml-1">&#64;{{ worldStore.worldOwnerUsername(world) }}</span>
+                </a>
+                <a [routerLink]="worldStore.worldRouteCommands(world)" class="text-[#1E40AF] hover:underline shrink-0">
+                  Open World
+                </a>
+              </div>
+            </div>
+          }
+        </div>
+      </section>
+    }
+
+    <!-- ======================================================================
          COMMUNITY / SHARED PUBLIC WORLDS
          ====================================================================== -->
     @if (!worldStore.showDashboardSkeleton() && worldStore.communityWorlds().length > 0) {
       <section class="space-y-4 pt-4 border-t-2 border-[#18181B]">
         <div class="flex items-center justify-between">
-          <h2 class="font-display text-xl text-[#18181B]">Shared &amp; Public Worlds</h2>
+          <h2 class="font-display text-xl text-[#18181B]">Explore Public Worlds</h2>
           <span class="text-xs font-bold text-[#52525B]">Created by other DMs</span>
         </div>
 

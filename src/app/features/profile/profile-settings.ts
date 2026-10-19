@@ -5,10 +5,11 @@ import { AuthStore, UserProfile } from '../../core/auth/auth.store';
 import { ToastStore } from '../../core/ui/toast.store';
 import { AlertComponent } from '../../shared/ui/alert';
 import { IconComponent } from '../../shared/ui/icon';
+import { UserMenuComponent } from '../../shared/ui/user-menu';
 
 @Component({
   selector: 'app-profile-settings',
-  imports: [FormsModule, RouterLink, AlertComponent, IconComponent],
+  imports: [FormsModule, RouterLink, AlertComponent, IconComponent, UserMenuComponent],
   templateUrl: './profile-settings.html',
 })
 export class ProfileSettingsComponent {

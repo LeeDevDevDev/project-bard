@@ -22,11 +22,26 @@
             <app-icon name="feather" [size]="14" />
             <span>Edit Profile</span>
           </a>
+        } @else if (profile()) {
+          <button
+            type="button"
+            (click)="onToggleFollow()"
+            [disabled]="worldStore.isTogglingFollow()"
+            [class]="
+              isFollowingProfile()
+                ? 'btn-secondary hover:bg-[#DC2626] hover:text-white hover:border-[#DC2626] cursor-pointer'
+                : 'btn-primary cursor-pointer'
+            "
+          >
+            <app-icon [name]="isFollowingProfile() ? 'check' : 'plus'" [size]="14" />
+            <span>{{ isFollowingProfile() ? 'Following' : 'Follow' }}</span>
+          </button>
         }
         <a routerLink="/dashboard" class="btn-secondary">
           <app-icon name="arrow-left" [size]="14" />
           <span>Dashboard</span>
         </a>
+        <app-user-menu />
       </div>
     </div>
   </header>
@@ -57,6 +72,12 @@
         <div class="bg-[#18181B] text-[#FAF8F5] px-6 py-2.5 flex items-center justify-between">
           <span class="font-display text-xs tracking-wide">USER PROFILE</span>
           <div class="flex items-center gap-2">
+            @if (isFollowingProfile() && !isOwnProfile()) {
+              <span class="px-2 py-0.5 bg-[#F59E0B] text-[#18181B] text-xs font-bold inline-flex items-center gap-1">
+                <app-icon name="check" [size]="11" />
+                <span>You Follow</span>
+              </span>
+            }
             @if (p.is_private) {
               <span class="px-2 py-0.5 bg-[#DC2626] text-white text-xs font-bold inline-flex items-center gap-1">
                 <app-icon name="lock" [size]="11" />
@@ -71,7 +92,7 @@
           </div>
         </div>
 
-        <div class="p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+        <div class="p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div class="flex items-center gap-5">
             @if (p.avatar_url) {
               <img
@@ -105,23 +126,116 @@
             </div>
           </div>
 
-          @if (!isRestrictedPrivateProfile()) {
-            <div class="flex items-center gap-4 border-t sm:border-t-0 pt-4 sm:pt-0 border-[#D6D0C4]">
-              <div class="px-4 py-2 bg-white border-[1.5px] border-[#18181B] text-center min-w-[84px]">
+          <div class="flex flex-wrap items-center gap-3 border-t lg:border-t-0 pt-4 lg:pt-0 border-[#D6D0C4]">
+            @if (!isRestrictedPrivateProfile()) {
+              <div class="px-3.5 py-2 bg-white border-[1.5px] border-[#18181B] text-center min-w-[78px]">
                 <div class="font-display text-xl text-[#18181B]">{{ worlds().length }}</div>
                 <div class="text-[11px] font-bold text-[#52525B]">
                   {{ worlds().length === 1 ? 'World' : 'Worlds' }}
                 </div>
               </div>
-              <div class="px-4 py-2 bg-white border-[1.5px] border-[#18181B] text-center min-w-[84px]">
+              <div class="px-3.5 py-2 bg-white border-[1.5px] border-[#18181B] text-center min-w-[78px]">
                 <div class="font-display text-xl text-[#18181B]">{{ allPages().length }}</div>
                 <div class="text-[11px] font-bold text-[#52525B]">
                   {{ allPages().length === 1 ? 'Page' : 'Pages' }}
                 </div>
               </div>
-            </div>
-          }
+            }
+
+            <button
+              type="button"
+              (click)="toggleFollowDrawer('followers')"
+              [class]="
+                activeFollowDrawer() === 'followers'
+                  ? 'px-3.5 py-2 bg-[#1E40AF] text-white border-[1.5px] border-[#18181B] text-center min-w-[84px] cursor-pointer transition'
+                  : 'px-3.5 py-2 bg-white hover:bg-[#EAE4DC] border-[1.5px] border-[#18181B] text-center min-w-[84px] cursor-pointer transition'
+              "
+            >
+              <div class="font-display text-xl">{{ followers().length }}</div>
+              <div
+                [class]="
+                  activeFollowDrawer() === 'followers'
+                    ? 'text-[11px] font-bold text-white/90'
+                    : 'text-[11px] font-bold text-[#52525B]'
+                "
+              >
+                {{ followers().length === 1 ? 'Follower' : 'Followers' }}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              (click)="toggleFollowDrawer('following')"
+              [class]="
+                activeFollowDrawer() === 'following'
+                  ? 'px-3.5 py-2 bg-[#1E40AF] text-white border-[1.5px] border-[#18181B] text-center min-w-[84px] cursor-pointer transition'
+                  : 'px-3.5 py-2 bg-white hover:bg-[#EAE4DC] border-[1.5px] border-[#18181B] text-center min-w-[84px] cursor-pointer transition'
+              "
+            >
+              <div class="font-display text-xl">{{ following().length }}</div>
+              <div
+                [class]="
+                  activeFollowDrawer() === 'following'
+                    ? 'text-[11px] font-bold text-white/90'
+                    : 'text-[11px] font-bold text-[#52525B]'
+                "
+              >
+                Following
+              </div>
+            </button>
+          </div>
         </div>
+
+        <!-- Expandable Followers / Following List Drawer -->
+        @if (activeFollowDrawer(); as drawerMode) {
+          <div class="px-6 py-4 bg-[#EAE4DC]/70 border-t-2 border-[#18181B] space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="font-display text-xs uppercase tracking-wider text-[#18181B]">
+                {{ drawerMode === 'followers' ? 'Followers (' + followers().length + ')' : 'Following (' + following().length + ')' }}
+              </span>
+              <button
+                type="button"
+                (click)="activeFollowDrawer.set(null)"
+                class="text-xs font-bold text-[#52525B] hover:text-[#18181B] cursor-pointer inline-flex items-center gap-1"
+              >
+                <span>Close</span>
+                <app-icon name="x" [size]="13" />
+              </button>
+            </div>
+
+            @let userList = drawerMode === 'followers' ? followers() : following();
+            @if (userList.length > 0) {
+              <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                @for (u of userList; track u.id) {
+                  <a
+                    [routerLink]="['/users', u.username]"
+                    class="p-2.5 bg-white border border-[#18181B] hover:border-[#1E40AF] flex items-center gap-2.5 group transition"
+                  >
+                    <div class="w-8 h-8 border border-[#18181B] bg-[#1E40AF] text-white font-display text-xs flex items-center justify-center shrink-0 overflow-hidden">
+                      @if (u.avatar_url) {
+                        <img [src]="u.avatar_url" alt="" class="w-full h-full object-cover" />
+                      } @else {
+                        {{ (u.display_name || u.username).slice(0, 1).toUpperCase() }}
+                      }
+                    </div>
+                    <div class="min-w-0 truncate">
+                      <span class="text-xs font-bold text-[#18181B] group-hover:text-[#1E40AF] group-hover:underline block truncate">
+                        {{ u.display_name || u.username }}
+                      </span>
+                      <span class="font-mono text-[11px] font-bold text-[#1E40AF] block truncate">
+                        &#64;{{ u.username }}
+                      </span>
+                    </div>
+                  </a>
+                }
+              </div>
+            } @else {
+              <p class="text-xs text-[#52525B] italic">
+                {{ drawerMode === 'followers' ? 'No followers yet.' : 'Not following anyone yet.' }}
+              </p>
+            }
+          </div>
+        }
 
         @if (p.is_private && isOwnProfile()) {
           <div class="px-6 py-3 bg-[#FEF2F2] border-t-2 border-[#18181B] flex flex-wrap items-center justify-between gap-2 text-xs">

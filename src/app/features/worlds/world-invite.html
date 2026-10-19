@@ -1,0 +1,237 @@
+<div class="min-h-screen flex flex-col bg-[#FAF8F5]">
+  <!-- Top Bar -->
+  <header class="bg-[#18181B] text-[#FAF8F5] border-b-2 border-[#18181B] px-6 py-3.5">
+    <div class="max-w-5xl mx-auto flex items-center justify-between gap-4">
+      <a
+        [routerLink]="auth.isAuthenticated() ? '/dashboard' : '/login'"
+        class="flex items-center gap-3 hover:opacity-90 transition"
+      >
+        <div
+          class="w-7 h-7 bg-[#F59E0B] text-[#18181B] border border-[#FAF8F5] flex items-center justify-center font-display text-sm"
+        >
+          B
+        </div>
+        <span class="font-display text-lg tracking-wider">BARD</span>
+      </a>
+
+      @if (auth.isAuthenticated()) {
+        <a
+          routerLink="/dashboard"
+          class="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition"
+        >
+          <app-icon name="arrow-left" [size]="12" />
+          <span>Dashboard</span>
+        </a>
+      } @else {
+        <button
+          type="button"
+          (click)="goToLogin('signin')"
+          class="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition cursor-pointer"
+        >
+          <span>Sign In</span>
+        </button>
+      }
+    </div>
+  </header>
+
+  <!-- Main Invite Card Area -->
+  <main class="flex-1 flex items-center justify-center p-6">
+    @if (isLoading()) {
+      <div class="card-tactile max-w-lg w-full p-8 space-y-5 animate-pulse" aria-busy="true">
+        <div class="h-5 w-36 bg-[#EAE4DC]"></div>
+        <div class="h-8 w-3/4 bg-[#EAE4DC]"></div>
+        <div class="h-16 w-full bg-[#EAE4DC]/70"></div>
+        <div class="h-10 w-full bg-[#EAE4DC]"></div>
+      </div>
+    } @else if (preview(); as inv) {
+      <div class="card-tactile max-w-lg w-full overflow-hidden bg-[#FAF8F5]">
+        <!-- Card Top Banner -->
+        <div
+          class="bg-[#18181B] text-[#FAF8F5] px-6 py-3.5 border-b-2 border-[#18181B] flex items-center justify-between gap-2"
+        >
+          <div class="flex items-center gap-2 font-display text-xs tracking-wider uppercase">
+            <app-icon name="mail" [size]="14" />
+            <span>World Membership Invitation</span>
+          </div>
+          <span
+            class="px-2 py-0.5 bg-[#F59E0B] text-[#18181B] font-mono font-bold text-[11px] uppercase"
+          >
+            {{ inv.system }}
+          </span>
+        </div>
+
+        <div class="p-6 sm:p-8 space-y-6">
+          <!-- Inviter Identity -->
+          <div class="flex items-center gap-3">
+            <div
+              class="w-11 h-11 border-2 border-[#18181B] bg-[#F59E0B] text-[#18181B] font-display text-base flex items-center justify-center shrink-0 overflow-hidden"
+            >
+              @if (inv.owner_avatar_url) {
+                <img [src]="inv.owner_avatar_url" alt="" class="w-full h-full object-cover" />
+              } @else {
+                {{ (inv.owner_display_name || inv.owner_username).slice(0, 1).toUpperCase() }}
+              }
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs text-[#52525B]">Invited by World Creator</div>
+              <div class="font-bold text-sm text-[#18181B] truncate">
+                {{ inv.owner_display_name }}
+                <span class="font-mono text-xs text-[#1E40AF] ml-1">
+                  &#64;{{ inv.owner_username }}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- World Preview Box -->
+          <div class="p-5 bg-[#EAE4DC]/70 border-2 border-[#18181B] space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span
+                class="px-2 py-0.5 bg-white border border-[#18181B] text-[11px] font-mono font-bold text-[#18181B] inline-flex items-center gap-1"
+              >
+                <app-icon [name]="inv.is_public ? 'globe' : 'lock'" [size]="11" />
+                <span>{{ inv.is_public ? 'Public Wiki' : 'Private World' }}</span>
+              </span>
+              <span
+                class="px-2 py-0.5 bg-white border border-[#18181B] text-[11px] font-mono font-bold text-[#52525B] inline-flex items-center gap-1"
+              >
+                <app-icon name="users" [size]="11" />
+                <span>{{ inv.member_count }} {{ inv.member_count === 1 ? 'Member' : 'Members' }}</span>
+              </span>
+            </div>
+
+            <h1 class="font-display text-2xl sm:text-3xl text-[#18181B] leading-tight">
+              {{ inv.world_name }}
+            </h1>
+
+            @if (inv.tagline) {
+              <p class="font-wysiwyg text-sm text-[#52525B] leading-relaxed">
+                {{ inv.tagline }}
+              </p>
+            } @else {
+              <p class="font-wysiwyg text-xs italic text-[#52525B]">
+                Join this world as a member to read shared campaign lore, party notes, and updates.
+              </p>
+            }
+          </div>
+
+          <!-- Action Area based on Authentication & Membership State -->
+          @if (auth.isAuthenticated() && !auth.needsOnboarding()) {
+            @if (inv.is_already_member) {
+              <div class="space-y-3">
+                <div
+                  class="p-3 bg-[#EAE4DC] border border-[#18181B] text-xs font-bold text-[#18181B] flex items-center gap-2"
+                >
+                  <app-icon name="check" [size]="14" />
+                  <span>You are already a member of {{ inv.world_name }}.</span>
+                </div>
+                <a
+                  [routerLink]="['/worlds', inv.owner_username, inv.world_slug]"
+                  class="btn-primary w-full justify-center"
+                >
+                  <app-icon name="book-open" [size]="14" />
+                  <span>Open {{ inv.world_name }}</span>
+                </a>
+              </div>
+            } @else {
+              <div class="space-y-3">
+                <p class="text-xs text-[#52525B]">
+                  Accepting this invitation will add
+                  <span class="font-mono font-bold text-[#18181B]">&#64;{{ auth.username() }}</span>
+                  as a member of <span class="font-bold text-[#18181B]">{{ inv.world_name }}</span>.
+                </p>
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                  <button
+                    type="button"
+                    (click)="onAcceptInvite()"
+                    [disabled]="worldStore.isProcessingInvite()"
+                    class="btn-primary flex-1 justify-center cursor-pointer"
+                  >
+                    <app-icon name="check" [size]="14" />
+                    <span>
+                      {{
+                        worldStore.isProcessingInvite()
+                          ? 'Joining World...'
+                          : 'Accept & Join World'
+                      }}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    (click)="onDeclineInvite()"
+                    [disabled]="worldStore.isProcessingInvite()"
+                    class="btn-secondary justify-center cursor-pointer"
+                  >
+                    <app-icon name="x" [size]="14" />
+                    <span>Decline</span>
+                  </button>
+                </div>
+              </div>
+            }
+          } @else if (auth.isAuthenticated() && auth.needsOnboarding()) {
+            <div class="space-y-3">
+              <p class="text-xs text-[#52525B]">
+                Almost there! Complete your Chronicler profile first, and this invitation to
+                <span class="font-bold text-[#18181B]">{{ inv.world_name }}</span> will be waiting
+                on your Dashboard to accept.
+              </p>
+              <a routerLink="/onboarding" class="btn-primary w-full justify-center">
+                <app-icon name="user" [size]="14" />
+                <span>Complete Profile Setup</span>
+              </a>
+            </div>
+          } @else {
+            <div class="space-y-3">
+              <div class="p-3 bg-[#FEF3C7] border border-[#18181B] text-xs text-[#18181B] space-y-1">
+                <div class="font-bold">New to Bard or not signed in?</div>
+                <p class="text-[11px] text-[#52525B]">
+                  Create your account or sign in below. Your invitation to
+                  <span class="font-bold text-[#18181B]">{{ inv.world_name }}</span> is saved and
+                  will appear as a notification on your Dashboard so you can accept and join!
+                </p>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  (click)="goToLogin('signup')"
+                  class="btn-primary justify-center cursor-pointer"
+                >
+                  <app-icon name="plus" [size]="14" />
+                  <span>Create Account</span>
+                </button>
+                <button
+                  type="button"
+                  (click)="goToLogin('signin')"
+                  class="btn-secondary justify-center cursor-pointer"
+                >
+                  <app-icon name="user" [size]="14" />
+                  <span>Sign In</span>
+                </button>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+    } @else {
+      <!-- Invalid / Revoked Invite Link -->
+      <div class="card-tactile max-w-md w-full p-6 sm:p-8 space-y-4 bg-[#FAF8F5]">
+        <div class="flex items-center gap-2 text-[#DC2626] font-display text-lg">
+          <app-icon name="alert-circle" [size]="18" />
+          <span>Invite Link Invalid or Reset</span>
+        </div>
+        <p class="font-wysiwyg text-sm text-[#52525B]">
+          This world invite link is no longer active. The world's creator may have reset the invite
+          link—ask them for an updated link.
+        </p>
+        <a
+          [routerLink]="auth.isAuthenticated() ? '/dashboard' : '/login'"
+          class="btn-secondary w-full justify-center"
+        >
+          <app-icon name="arrow-left" [size]="14" />
+          <span>{{ auth.isAuthenticated() ? 'Return to Dashboard' : 'Go to Sign In' }}</span>
+        </a>
+      </div>
+    }
+  </main>
+</div>

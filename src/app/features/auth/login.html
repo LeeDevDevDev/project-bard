@@ -29,6 +29,15 @@
           </p>
         </div>
 
+        @if (hasPendingInvite()) {
+          <div class="p-3 bg-[#FEF3C7] border-[1.5px] border-[#18181B] text-xs text-[#18181B] space-y-0.5">
+            <div class="font-bold">World Invitation Saved</div>
+            <p class="text-[11px] text-[#52525B]">
+              Once you sign in or complete your new account setup, your world invitation will appear on your Dashboard so you can accept and join.
+            </p>
+          </div>
+        }
+
         <app-alert [type]="'error'" [message]="auth.error()" />
         <app-alert [type]="'info'" [message]="statusMessage()" />
 

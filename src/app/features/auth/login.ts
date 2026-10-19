@@ -1,24 +1,42 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ToastStore } from '../../core/ui/toast.store';
 import { AlertComponent } from '../../shared/ui/alert';
+import { WorldStore } from '../worlds/world.store';
 
 @Component({
   selector: 'app-login',
   imports: [FormsModule, AlertComponent],
   templateUrl: './login.html',
 })
-export class LoginComponent {
+export class LoginComponent implements OnInit {
   readonly auth = inject(AuthStore);
+  private readonly worldStore = inject(WorldStore);
   private readonly toast = inject(ToastStore);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
   readonly authMode = signal<'signin' | 'signup'>('signin');
   readonly email = signal('');
   readonly password = signal('');
   readonly statusMessage = signal<string | null>(null);
+  readonly hasPendingInvite = signal(false);
+
+  ngOnInit(): void {
+    const mode = this.route.snapshot.queryParamMap.get('mode');
+    if (mode === 'signup' || mode === 'signin') {
+      this.authMode.set(mode);
+    }
+
+    const invite = this.route.snapshot.queryParamMap.get('invite');
+    if (invite?.trim()) {
+      this.worldStore.savePendingInviteToken(invite);
+    }
+
+    this.hasPendingInvite.set(Boolean(this.worldStore.getPendingInviteToken()));
+  }
 
   async onGoogleSignIn(): Promise<void> {
     this.statusMessage.set(null);
