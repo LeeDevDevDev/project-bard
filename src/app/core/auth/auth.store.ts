@@ -11,6 +11,7 @@ export interface UserProfile {
   avatar_url: string | null;
   bio: string;
   is_onboarded: boolean;
+  is_private?: boolean;
   updated_at?: string;
 }
 
@@ -124,7 +125,12 @@ export class AuthStore extends SignalStore<AuthState> {
       if (event === 'INITIAL_SESSION') return;
 
       if (session?.user) {
-        const profile = await this.fetchProfile(session.user.id);
+        const wasAlreadySignedIn = this.user()?.id === session.user.id;
+        const profile =
+          wasAlreadySignedIn && this.profile()
+            ? this.profile()
+            : await this.fetchProfile(session.user.id);
+
         this.patchState(
           {
             session,
@@ -136,7 +142,9 @@ export class AuthStore extends SignalStore<AuthState> {
           `Auth Event: ${event}`
         );
 
-        if (event === 'SIGNED_IN') {
+        // Supabase emits SIGNED_IN whenever the browser tab regains focus.
+        // Only redirect when transitioning from signed-out -> signed-in, or if still on /login.
+        if (event === 'SIGNED_IN' && (!wasAlreadySignedIn || this.router.url.startsWith('/login'))) {
           const target = profile?.is_onboarded ? '/dashboard' : '/onboarding';
           this.router.navigateByUrl(target);
         }
@@ -208,6 +216,7 @@ export class AuthStore extends SignalStore<AuthState> {
     username: string;
     display_name: string;
     bio: string;
+    is_private?: boolean;
   }): Promise<boolean> {
     const currentUser = this.user();
     if (!currentUser) return false;
@@ -215,6 +224,7 @@ export class AuthStore extends SignalStore<AuthState> {
     const cleanUsername = input.username.trim().toLowerCase().replace(/^@/, '');
     const cleanDisplayName = input.display_name.trim();
     const cleanBio = input.bio.trim();
+    const isPrivate = input.is_private ?? this.profile()?.is_private ?? false;
 
     if (!/^[a-z0-9_]{3,24}$/.test(cleanUsername)) {
       this.patchState(
@@ -237,22 +247,38 @@ export class AuthStore extends SignalStore<AuthState> {
 
     this.patchState({ isLoading: true, error: null }, 'Save Profile Requested');
 
-    const { data, error } = await this.supabase
+    const basePayload = {
+      id: currentUser.id,
+      username: cleanUsername,
+      display_name: cleanDisplayName,
+      avatar_url: this.avatarUrl(),
+      bio: cleanBio,
+      is_onboarded: true,
+      updated_at: new Date().toISOString(),
+    };
+
+    let { data, error } = await this.supabase
       .from('profiles')
       .upsert(
         {
-          id: currentUser.id,
-          username: cleanUsername,
-          display_name: cleanDisplayName,
-          avatar_url: this.avatarUrl(),
-          bio: cleanBio,
-          is_onboarded: true,
-          updated_at: new Date().toISOString(),
+          ...basePayload,
+          is_private: isPrivate,
         },
         { onConflict: 'id' }
       )
       .select('*')
       .single();
+
+    // Graceful fallback if `is_private` column has not been migrated yet
+    if (error && error.message?.includes('is_private')) {
+      const retry = await this.supabase
+        .from('profiles')
+        .upsert(basePayload, { onConflict: 'id' })
+        .select('*')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       const msg =
@@ -268,6 +294,45 @@ export class AuthStore extends SignalStore<AuthState> {
       'Profile Saved'
     );
     return true;
+  }
+
+  async fetchProfileByUsername(usernameParam: string): Promise<UserProfile | null> {
+    const clean = (usernameParam ?? '').trim().toLowerCase().replace(/^@/, '');
+    if (!clean) return null;
+
+    // 1. Live username lookup first (GitHub priority)
+    const { data, error } = await this.supabase
+      .from('profiles')
+      .select('*')
+      .ilike('username', clean)
+      .maybeSingle();
+
+    if (!error && data) {
+      return data as UserProfile;
+    }
+
+    // 2. Fallback: check `world_slug_redirects` in case this user recently changed their handle
+    const redirectRes = await this.supabase
+      .from('world_slug_redirects')
+      .select('world_id')
+      .ilike('old_username', clean)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!redirectRes.error && redirectRes.data?.world_id) {
+      const worldOwnerRes = await this.supabase
+        .from('worlds')
+        .select('owner_id')
+        .eq('id', redirectRes.data.world_id)
+        .maybeSingle();
+
+      if (worldOwnerRes.data?.owner_id) {
+        return this.fetchProfile(worldOwnerRes.data.owner_id);
+      }
+    }
+
+    return null;
   }
 
   async searchProfiles(query: string): Promise<UserProfile[]> {

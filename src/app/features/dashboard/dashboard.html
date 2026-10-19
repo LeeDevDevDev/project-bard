@@ -6,11 +6,11 @@
         <span class="px-2.5 py-1 bg-[#18181B] text-[#FAF8F5] font-display text-sm tracking-tight">
           BARD
         </span>
-        <span class="text-xs font-bold text-[#52525B]">Archives &amp; Worlds</span>
+        <span class="text-xs font-bold text-[#52525B]">Worlds</span>
       </div>
 
       <div class="flex items-center gap-3">
-        <a routerLink="/profile" class="btn-secondary">
+        <a [routerLink]="['/users', auth.username()]" class="btn-secondary">
           <app-icon name="user" [size]="14" />
           <span>{{ auth.displayName() }}</span>
           <span class="font-mono text-[#1E40AF]">&#64;{{ auth.username() }}</span>
@@ -32,19 +32,19 @@
     <!-- Header Banner -->
     <div class="flex flex-wrap items-end justify-between gap-4 border-b-2 border-[#18181B] pb-5">
       <div>
-        <div class="text-xs font-bold text-[#1E40AF] mb-1">CHRONICLER WORKSPACE</div>
+        <div class="text-xs font-bold text-[#1E40AF] mb-1">WORKSPACE</div>
         <h1 class="font-display text-3xl sm:text-4xl text-[#18181B]">
-          Worlds &amp; Chronicles
+          Worlds
         </h1>
         <p class="font-wysiwyg text-base text-[#52525B] mt-1">
-          Forge a World to house your Campaigns, Characters, Items, and Events.
+          Create a World to organize your campaigns, characters, locations, and notes.
         </p>
       </div>
 
       @if (!showCreateWorldForm()) {
         <button type="button" (click)="openCreateWorld()" class="btn-primary">
           <app-icon name="plus" [size]="15" />
-          <span>Forge New World</span>
+          <span>New World</span>
         </button>
       }
     </div>
@@ -57,7 +57,7 @@
     @if (showCreateWorldForm()) {
       <section class="card-tactile overflow-hidden max-w-3xl">
         <div class="bg-[#18181B] text-[#FAF8F5] px-6 py-3 flex items-center justify-between">
-          <span class="font-display text-sm">NEW WORLD // GENESIS LEDGER</span>
+          <span class="font-display text-sm">NEW WORLD</span>
           <button
             type="button"
             (click)="showCreateWorldForm.set(false)"
@@ -109,22 +109,22 @@
           </div>
 
           <div>
-            <label class="label-tactile">World Canon &amp; Introduction</label>
+            <label class="label-tactile">Overview</label>
             <textarea
               name="worldOverview"
               rows="4"
               [ngModel]="worldOverview()"
               (ngModelChange)="worldOverview.set($event)"
-              placeholder="Write the opening lore that players see when they enter this World..."
+              placeholder="Write a brief overview of this World..."
               class="input-tactile font-wysiwyg"
             ></textarea>
           </div>
 
           <div class="p-3.5 bg-[#EAE4DC] border border-[#18181B] flex items-center justify-between gap-4">
             <div>
-              <div class="text-xs font-bold text-[#18181B]">Public Wiki Layer</div>
+              <div class="text-xs font-bold text-[#18181B]">Public Wiki</div>
               <p class="text-xs text-[#52525B]">
-                When enabled, players can read the public wiki of this World (your private DM blocks remain sealed).
+                When enabled, anyone can read the public wiki of this World (your Secret Notes remain private).
               </p>
             </div>
             <input
@@ -149,7 +149,7 @@
               [disabled]="worldStore.isLoading()"
               class="btn-primary"
             >
-              {{ worldStore.isLoading() ? 'Forging World...' : 'Create World & Open Folio' }}
+              {{ worldStore.isLoading() ? 'Creating World...' : 'Create World' }}
             </button>
           </div>
         </form>
@@ -196,11 +196,8 @@
       } @else {
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           @for (world of worldStore.myWorlds(); track world.id) {
-            <a
-              [routerLink]="['/worlds', world.id]"
-              class="card-tactile flex flex-col justify-between p-6 hover:-translate-y-0.5 transition group"
-            >
-              <div>
+            <div class="card-tactile flex flex-col justify-between p-6 hover:-translate-y-0.5 transition group">
+              <a [routerLink]="worldStore.worldRouteCommands(world)" class="block">
                 <div class="flex items-center justify-between gap-2 mb-3">
                   <span class="px-2 py-0.5 bg-[#18181B] text-[#FAF8F5] text-xs font-bold">
                     {{ world.system }}
@@ -232,23 +229,31 @@
                     {{ world.overview }}
                   </p>
                 }
-              </div>
+              </a>
 
               <div class="mt-6 pt-3 border-t border-[#D6D0C4] flex items-center justify-between text-xs font-bold">
-                <span class="text-[#52525B]">By &#64;{{ auth.username() }}</span>
-                <span class="text-[#1E40AF]">Open World Folio</span>
+                <a
+                  [routerLink]="['/users', auth.username()]"
+                  class="text-[#52525B] hover:text-[#1E40AF] truncate"
+                >
+                  <span class="text-[#18181B]">{{ auth.displayName() }}</span>
+                  <span class="font-mono text-[#1E40AF] ml-1">&#64;{{ auth.username() }}</span>
+                </a>
+                <a [routerLink]="worldStore.worldRouteCommands(world)" class="text-[#1E40AF] hover:underline shrink-0">
+                  Open World
+                </a>
               </div>
-            </a>
+            </div>
           } @empty {
             <div class="md:col-span-2 lg:col-span-3 card-tactile p-8 text-center space-y-3">
-              <h3 class="font-display text-xl text-[#18181B]">No Worlds Forged Yet</h3>
+              <h3 class="font-display text-xl text-[#18181B]">No Worlds Yet</h3>
               <p class="font-wysiwyg text-sm text-[#52525B] max-w-md mx-auto">
-                Every character, relic, event, and campaign lives inside a World. Create your first World to begin chronicling.
+                Every character, item, event, and campaign lives inside a World. Create your first World to get started.
               </p>
               <div class="pt-1">
                 <button type="button" (click)="openCreateWorld()" class="btn-primary">
                   <app-icon name="plus" [size]="15" />
-                  <span>Forge Your First World</span>
+                  <span>Create Your First World</span>
                 </button>
               </div>
             </div>
@@ -269,20 +274,16 @@
 
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           @for (world of worldStore.communityWorlds(); track world.id) {
-            <a
-              [routerLink]="['/worlds', world.id]"
-              class="card-tactile flex flex-col justify-between p-6 hover:-translate-y-0.5 transition group"
-            >
-              <div>
+            <div class="card-tactile flex flex-col justify-between p-6 hover:-translate-y-0.5 transition group">
+              <a [routerLink]="worldStore.worldRouteCommands(world)" class="block">
                 <div class="flex items-center justify-between gap-2 mb-3">
                   <span class="px-2 py-0.5 bg-[#18181B] text-[#FAF8F5] text-xs font-bold">
                     {{ world.system }}
                   </span>
-                  @if (world.owner?.username) {
-                    <span class="text-xs font-mono font-bold text-[#1E40AF]">
-                      &#64;{{ world.owner?.username }}
-                    </span>
-                  }
+                  <span class="px-2 py-0.5 bg-[#1E40AF]/10 text-[#1E40AF] border border-[#1E40AF] text-xs font-bold inline-flex items-center gap-1">
+                    <app-icon name="globe" [size]="12" />
+                    <span>Public Wiki</span>
+                  </span>
                 </div>
 
                 <h3 class="font-display text-2xl text-[#18181B] group-hover:text-[#1E40AF] transition">
@@ -294,13 +295,21 @@
                     {{ world.tagline }}
                   </p>
                 }
-              </div>
+              </a>
 
               <div class="mt-6 pt-3 border-t border-[#D6D0C4] flex items-center justify-between text-xs font-bold">
-                <span class="text-[#52525B]">DM: {{ world.owner?.display_name || 'Chronicler' }}</span>
-                <span class="text-[#1E40AF]">Read Wiki</span>
+                <a
+                  [routerLink]="['/users', worldStore.worldOwnerUsername(world)]"
+                  class="text-[#52525B] hover:text-[#1E40AF] truncate"
+                >
+                  <span class="text-[#18181B]">{{ world.owner?.display_name || 'Chronicler' }}</span>
+                  <span class="font-mono text-[#1E40AF] ml-1">&#64;{{ worldStore.worldOwnerUsername(world) }}</span>
+                </a>
+                <a [routerLink]="worldStore.worldRouteCommands(world)" class="text-[#1E40AF] hover:underline shrink-0">
+                  Read Wiki
+                </a>
               </div>
-            </a>
+            </div>
           }
         </div>
       </section>

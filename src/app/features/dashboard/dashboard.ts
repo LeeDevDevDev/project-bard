@@ -2,7 +2,7 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
-import { WorldStore } from '../../core/worlds/world.store';
+import { WorldStore } from '../worlds/world.store';
 import { AlertComponent } from '../../shared/ui/alert';
 import { IconComponent } from '../../shared/ui/icon';
 
@@ -47,7 +47,7 @@ export class DashboardComponent implements OnInit {
 
     if (created) {
       this.showCreateWorldForm.set(false);
-      await this.router.navigate(['/worlds', created.id]);
+      await this.router.navigate(this.worldStore.worldRouteCommands(created));
     }
   }
 }

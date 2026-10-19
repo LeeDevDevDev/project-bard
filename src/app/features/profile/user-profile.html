@@ -1,0 +1,364 @@
+<div class="min-h-screen flex flex-col">
+  <header class="bg-[#FAF8F5] border-b-2 border-[#18181B] px-4 sm:px-8 py-3">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <a
+          routerLink="/dashboard"
+          class="px-2.5 py-1 bg-[#18181B] text-[#FAF8F5] font-display text-sm tracking-tight"
+        >
+          BARD
+        </a>
+        <span class="text-xs font-bold text-[#52525B]">/</span>
+        <span class="text-xs font-bold text-[#52525B]">Users</span>
+        @if (profile(); as p) {
+          <span class="text-xs font-bold text-[#52525B]">/</span>
+          <span class="text-xs font-mono font-bold text-[#1E40AF]">&#64;{{ p.username }}</span>
+        }
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        @if (isOwnProfile()) {
+          <a routerLink="/profile" class="btn-primary">
+            <app-icon name="feather" [size]="14" />
+            <span>Edit Profile</span>
+          </a>
+        }
+        <a routerLink="/dashboard" class="btn-secondary">
+          <app-icon name="arrow-left" [size]="14" />
+          <span>Dashboard</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-6xl w-full mx-auto p-6 sm:p-10 space-y-8">
+    @if (isLoading()) {
+      <!-- Loading Skeleton -->
+      <div class="space-y-6 animate-pulse" aria-busy="true">
+        <div class="card-tactile p-6 sm:p-8 flex items-center gap-5 bg-[#FAF8F5]">
+          <div class="w-20 h-20 bg-[#EAE4DC] border-2 border-[#18181B]"></div>
+          <div class="space-y-2 flex-1">
+            <div class="h-7 w-48 bg-[#EAE4DC]"></div>
+            <div class="h-4 w-32 bg-[#EAE4DC]/80"></div>
+            <div class="h-4 w-64 bg-[#EAE4DC]/60"></div>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          @for (item of [1, 2, 3]; track item) {
+            <div class="card-tactile p-6 h-44 bg-[#FAF8F5]"></div>
+          }
+        </div>
+      </div>
+    } @else if (profile(); as p) {
+      <!-- ====================================================================
+           PROFILE HEADER CARD
+           ==================================================================== -->
+      <section class="card-tactile overflow-hidden bg-[#FAF8F5]">
+        <div class="bg-[#18181B] text-[#FAF8F5] px-6 py-2.5 flex items-center justify-between">
+          <span class="font-display text-xs tracking-wide">USER PROFILE</span>
+          <div class="flex items-center gap-2">
+            @if (p.is_private) {
+              <span class="px-2 py-0.5 bg-[#DC2626] text-white text-xs font-bold inline-flex items-center gap-1">
+                <app-icon name="lock" [size]="11" />
+                <span>Private Profile</span>
+              </span>
+            } @else {
+              <span class="px-2 py-0.5 bg-[#1E40AF] text-white text-xs font-bold inline-flex items-center gap-1">
+                <app-icon name="globe" [size]="11" />
+                <span>Public Profile</span>
+              </span>
+            }
+          </div>
+        </div>
+
+        <div class="p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+          <div class="flex items-center gap-5">
+            @if (p.avatar_url) {
+              <img
+                [src]="p.avatar_url"
+                [alt]="p.display_name"
+                class="w-20 h-20 border-2 border-[#18181B] object-cover shrink-0"
+              />
+            } @else {
+              <div class="w-20 h-20 border-2 border-[#18181B] bg-[#1E40AF] text-white font-display text-3xl flex items-center justify-center shrink-0">
+                {{ p.display_name.slice(0, 1).toUpperCase() }}
+              </div>
+            }
+
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h1 class="font-display text-3xl text-[#18181B]">{{ p.display_name }}</h1>
+                <span class="px-2 py-0.5 bg-[#EAE4DC] border border-[#18181B] font-mono text-xs font-bold text-[#1E40AF]">
+                  &#64;{{ p.username }}
+                </span>
+              </div>
+
+              @if (p.bio) {
+                <p class="font-wysiwyg text-sm text-[#52525B] mt-1.5 max-w-2xl">
+                  {{ p.bio }}
+                </p>
+              } @else {
+                <p class="font-wysiwyg text-xs italic text-[#52525B] mt-1.5">
+                  No bio written yet.
+                </p>
+              }
+            </div>
+          </div>
+
+          @if (!isRestrictedPrivateProfile()) {
+            <div class="flex items-center gap-4 border-t sm:border-t-0 pt-4 sm:pt-0 border-[#D6D0C4]">
+              <div class="px-4 py-2 bg-white border-[1.5px] border-[#18181B] text-center min-w-[84px]">
+                <div class="font-display text-xl text-[#18181B]">{{ worlds().length }}</div>
+                <div class="text-[11px] font-bold text-[#52525B]">
+                  {{ worlds().length === 1 ? 'World' : 'Worlds' }}
+                </div>
+              </div>
+              <div class="px-4 py-2 bg-white border-[1.5px] border-[#18181B] text-center min-w-[84px]">
+                <div class="font-display text-xl text-[#18181B]">{{ allPages().length }}</div>
+                <div class="text-[11px] font-bold text-[#52525B]">
+                  {{ allPages().length === 1 ? 'Page' : 'Pages' }}
+                </div>
+              </div>
+            </div>
+          }
+        </div>
+
+        @if (p.is_private && isOwnProfile()) {
+          <div class="px-6 py-3 bg-[#FEF2F2] border-t-2 border-[#18181B] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="font-bold text-[#DC2626] inline-flex items-center gap-1.5">
+              <app-icon name="lock" [size]="13" />
+              <span>Your profile is set to Private. Only you can see your Worlds and Pages below.</span>
+            </span>
+            <a routerLink="/profile" class="font-bold text-[#1E40AF] underline">
+              Change privacy in Profile Settings
+            </a>
+          </div>
+        }
+      </section>
+
+      @if (isRestrictedPrivateProfile()) {
+        <!-- ==================================================================
+             PRIVATE PROFILE LOCKED VIEW (FOR VISITORS)
+             ================================================================== -->
+        <section class="card-tactile p-10 text-center space-y-3 bg-[#FAF8F5]">
+          <div class="w-12 h-12 mx-auto bg-[#EAE4DC] border-2 border-[#18181B] flex items-center justify-center text-[#18181B]">
+            <app-icon name="lock" [size]="20" />
+          </div>
+          <h2 class="font-display text-xl text-[#18181B]">This Profile is Private</h2>
+          <p class="font-wysiwyg text-sm text-[#52525B] max-w-md mx-auto">
+            <strong>{{ p.display_name }}</strong> (&#64;{{ p.username }}) has chosen to keep their profile activity and world list private.
+          </p>
+        </section>
+      } @else {
+        <!-- ==================================================================
+             WORLDS CREATED BY THIS USER
+             ================================================================== -->
+        <section class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#18181B] pb-2.5">
+            <div class="flex items-center gap-2.5">
+              <h2 class="font-display text-xl text-[#18181B]">
+                Worlds Created by {{ p.display_name }}
+              </h2>
+              <span class="px-2 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-xs font-mono font-bold text-[#18181B]">
+                {{ worlds().length }}
+              </span>
+            </div>
+
+            @if (worlds().length > initialWorldsLimit) {
+              <button
+                type="button"
+                (click)="showAllWorlds.set(!showAllWorlds())"
+                class="btn-secondary py-1 px-2.5 text-xs cursor-pointer"
+              >
+                <span>
+                  {{ showAllWorlds() ? 'Show Recent Worlds' : 'View all ' + worlds().length + ' Worlds' }}
+                </span>
+              </button>
+            }
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            @for (world of visibleWorlds(); track world.id) {
+              <a
+                [routerLink]="worldLinkCommands(world)"
+                class="card-tactile flex flex-col justify-between p-6 hover:-translate-y-0.5 transition group bg-[#FAF8F5]"
+              >
+                <div>
+                  <div class="flex items-center justify-between gap-2 mb-3">
+                    <span class="px-2 py-0.5 bg-[#18181B] text-[#FAF8F5] text-xs font-bold">
+                      {{ world.system }}
+                    </span>
+                    <span
+                      [class]="
+                        world.is_public
+                          ? 'px-2 py-0.5 bg-[#1E40AF]/10 text-[#1E40AF] border border-[#1E40AF] text-xs font-bold inline-flex items-center gap-1'
+                          : 'px-2 py-0.5 bg-[#DC2626]/10 text-[#DC2626] border border-[#DC2626] text-xs font-bold inline-flex items-center gap-1'
+                      "
+                    >
+                      <app-icon [name]="world.is_public ? 'globe' : 'lock'" [size]="12" />
+                      <span>{{ world.is_public ? 'Public Wiki' : 'Private' }}</span>
+                    </span>
+                  </div>
+
+                  <h3 class="font-display text-2xl text-[#18181B] group-hover:text-[#1E40AF] transition">
+                    {{ world.name }}
+                  </h3>
+
+                  @if (world.tagline) {
+                    <p class="font-wysiwyg text-sm italic text-[#52525B] mt-1">
+                      {{ world.tagline }}
+                    </p>
+                  }
+                </div>
+
+                <div class="mt-6 pt-3 border-t border-[#D6D0C4] flex items-center justify-between text-xs font-bold">
+                  <span class="font-mono text-[#52525B] truncate">
+                    /worlds/{{ p.username }}/{{ profileWorldSlug(world) }}
+                  </span>
+                  <span class="text-[#1E40AF] shrink-0">Open &rarr;</span>
+                </div>
+              </a>
+            } @empty {
+              <div class="md:col-span-2 lg:col-span-3 card-tactile p-8 text-center text-sm text-[#52525B] bg-[#FAF8F5]">
+                No public worlds published yet.
+              </div>
+            }
+          </div>
+
+          @if (!showAllWorlds() && worlds().length > initialWorldsLimit) {
+            <div class="pt-1 text-center">
+              <button
+                type="button"
+                (click)="showAllWorlds.set(true)"
+                class="btn-secondary cursor-pointer"
+              >
+                <span>View all {{ worlds().length }} Worlds</span>
+                <app-icon name="chevron-down" [size]="14" />
+              </button>
+            </div>
+          }
+        </section>
+
+        <!-- ==================================================================
+             RECENT / ALL PAGES WRITTEN BY THIS USER
+             ================================================================== -->
+        <section class="space-y-4 pt-2">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#18181B] pb-2.5">
+            <div class="flex items-center gap-2.5">
+              <h2 class="font-display text-xl text-[#18181B]">
+                {{ showAllPages() || pageSearchQuery().trim() ? 'All Pages' : 'Recent Pages' }}
+              </h2>
+              <span class="px-2 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-xs font-mono font-bold text-[#18181B]">
+                {{ allPages().length }}
+              </span>
+            </div>
+
+            <div class="flex items-center gap-2.5 flex-wrap">
+              @if (allPages().length > initialPagesLimit || showAllPages()) {
+                <div class="relative w-52">
+                  <app-icon
+                    name="search"
+                    [size]="13"
+                    class="absolute left-3 top-1/2 -translate-y-1/2 text-[#52525B] pointer-events-none"
+                  />
+                  <input
+                    type="text"
+                    [ngModel]="pageSearchQuery()"
+                    (ngModelChange)="pageSearchQuery.set($event)"
+                    placeholder="Filter pages..."
+                    style="padding-left: 2.1rem"
+                    class="input-tactile py-1.5 pr-3 text-xs bg-white"
+                  />
+                </div>
+              }
+
+              @if (allPages().length > initialPagesLimit) {
+                <button
+                  type="button"
+                  (click)="showAllPages.set(!showAllPages())"
+                  class="btn-secondary py-1.5 px-3 text-xs cursor-pointer"
+                >
+                  <span>
+                    {{ showAllPages() ? 'Show Recent Only' : 'View all ' + allPages().length + ' Pages' }}
+                  </span>
+                </button>
+              }
+            </div>
+          </div>
+
+          @if (visiblePages().length > 0) {
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              @for (item of visiblePages(); track item.page.id) {
+                <a
+                  [routerLink]="pageLinkCommands(item)"
+                  class="card-tactile p-4 bg-[#FAF8F5] hover:bg-white transition flex items-start justify-between gap-4 group"
+                >
+                  <div class="space-y-1 min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="px-1.5 py-0.5 bg-[#18181B] text-[#FAF8F5] text-[11px] font-bold inline-flex items-center gap-1 uppercase">
+                        <app-icon [name]="categoryIcon(item.page.category)" [size]="11" />
+                        <span>{{ item.page.category }}</span>
+                      </span>
+                      <span class="text-xs font-bold text-[#1E40AF]">
+                        {{ item.world.name }}
+                      </span>
+                      @if (item.page.is_private) {
+                        <span class="px-1.5 py-0.5 bg-[#DC2626]/10 text-[#DC2626] border border-[#DC2626] text-[10px] font-bold">
+                          Private
+                        </span>
+                      }
+                    </div>
+
+                    <h3 class="font-display text-lg text-[#18181B] group-hover:text-[#1E40AF] truncate">
+                      {{ item.page.title }}
+                    </h3>
+
+                    @if (item.page.subtitle) {
+                      <p class="font-wysiwyg text-xs italic text-[#52525B] truncate">
+                        {{ item.page.subtitle }}
+                      </p>
+                    }
+                  </div>
+
+                  <div class="text-right shrink-0">
+                    <div class="text-[11px] font-mono text-[#52525B]">
+                      {{ item.page.updated_at | date: 'mediumDate' }}
+                    </div>
+                    <span class="text-xs font-bold text-[#1E40AF] group-hover:underline mt-1 inline-block">
+                      Read &rarr;
+                    </span>
+                  </div>
+                </a>
+              }
+            </div>
+
+            @if (!showAllPages() && !pageSearchQuery().trim() && allPages().length > initialPagesLimit) {
+              <div class="pt-1 text-center">
+                <button
+                  type="button"
+                  (click)="showAllPages.set(true)"
+                  class="btn-secondary cursor-pointer"
+                >
+                  <span>View all {{ allPages().length }} Pages</span>
+                  <app-icon name="chevron-down" [size]="14" />
+                </button>
+              </div>
+            }
+          } @else {
+            <div class="card-tactile p-8 text-center text-sm text-[#52525B] bg-[#FAF8F5]">
+              {{ pageSearchQuery().trim() ? 'No pages matched your filter.' : 'No pages written yet.' }}
+            </div>
+          }
+        </section>
+      }
+    } @else {
+      <div class="max-w-md mx-auto card-tactile p-6 space-y-4 bg-[#FAF8F5]">
+        <app-alert [type]="'error'" [message]="error() || 'User profile not found.'" />
+        <a routerLink="/dashboard" class="btn-secondary w-full">
+          <app-icon name="arrow-left" [size]="14" />
+          <span>Return to Dashboard</span>
+        </a>
+      </div>
+    }
+  </main>
+</div>

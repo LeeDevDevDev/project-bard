@@ -1,6 +1,6 @@
 <div class="min-h-screen flex flex-col">
   <header class="bg-[#FAF8F5] border-b-2 border-[#18181B] px-4 sm:px-8 py-3">
-    <div class="max-w-5xl mx-auto flex items-center justify-between">
+    <div class="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
         <a
           routerLink="/dashboard"
@@ -11,9 +11,18 @@
         <span class="text-xs font-bold text-[#52525B]">Profile Settings</span>
       </div>
 
-      <a routerLink="/dashboard" class="btn-secondary">
-        &larr; Back to Dashboard
-      </a>
+      <div class="flex items-center gap-2.5">
+        @if (auth.username()) {
+          <a [routerLink]="['/users', auth.username()]" class="btn-secondary">
+            <app-icon name="user" [size]="14" />
+            <span>View My Profile</span>
+          </a>
+        }
+        <a routerLink="/dashboard" class="btn-secondary">
+          <app-icon name="arrow-left" [size]="14" />
+          <span>Dashboard</span>
+        </a>
+      </div>
     </div>
   </header>
 
@@ -21,37 +30,49 @@
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <section class="lg:col-span-7 card-tactile overflow-hidden">
         <div class="bg-[#18181B] text-[#FAF8F5] px-6 py-3 flex items-center justify-between">
-          <span class="font-display text-sm">CHRONICLER DOSSIER // PROFILE SETTINGS</span>
+          <span class="font-display text-sm">PROFILE SETTINGS</span>
           <span class="px-2 py-0.5 bg-[#F59E0B] text-[#18181B] text-xs font-bold">
-            @{{ auth.username() }}
+            &#64;{{ auth.username() }}
           </span>
         </div>
 
         <div class="p-6 sm:p-8 space-y-6 bg-[#FAF8F5]">
           <app-alert [type]="'error'" [message]="auth.error()" />
 
-          <div class="flex items-center gap-4 border-b-2 border-[#18181B] pb-5">
-            @if (auth.avatarUrl(); as avatar) {
-              <img
-                [src]="avatar"
-                alt="Profile avatar"
-                class="w-16 h-16 border-2 border-[#18181B] object-cover"
-              />
-            } @else {
-              <div class="w-16 h-16 border-2 border-[#18181B] bg-[#1E40AF] text-white font-display text-2xl flex items-center justify-center">
-                {{ auth.displayName().slice(0, 1).toUpperCase() }}
+          <div class="flex items-center justify-between gap-4 border-b-2 border-[#18181B] pb-5 flex-wrap">
+            <div class="flex items-center gap-4">
+              @if (auth.avatarUrl(); as avatar) {
+                <img
+                  [src]="avatar"
+                  alt="Profile avatar"
+                  class="w-16 h-16 border-2 border-[#18181B] object-cover"
+                />
+              } @else {
+                <div class="w-16 h-16 border-2 border-[#18181B] bg-[#1E40AF] text-white font-display text-2xl flex items-center justify-center">
+                  {{ auth.displayName().slice(0, 1).toUpperCase() }}
+                </div>
+              }
+              <div>
+                <div class="text-xs font-mono font-bold text-[#1E40AF]">&#64;{{ auth.username() }}</div>
+                <h1 class="font-display text-2xl text-[#18181B]">{{ auth.displayName() }}</h1>
+                <p class="text-xs text-[#52525B]">{{ auth.user()?.email }}</p>
               </div>
-            }
-            <div>
-              <div class="text-xs font-mono font-bold text-[#1E40AF]">@{{ auth.username() }}</div>
-              <h1 class="font-display text-2xl text-[#18181B]">{{ auth.displayName() }}</h1>
-              <p class="text-xs text-[#52525B]">{{ auth.user()?.email }}</p>
             </div>
+
+            @if (auth.username()) {
+              <a
+                [routerLink]="['/users', auth.username()]"
+                class="text-xs font-bold text-[#1E40AF] hover:underline inline-flex items-center gap-1"
+              >
+                <span>Open Public Profile</span>
+                <app-icon name="external-link" [size]="12" />
+              </a>
+            }
           </div>
 
           <form (ngSubmit)="onSaveProfile()" class="space-y-4">
             <div>
-              <label class="label-tactile">Front-Facing Display Name</label>
+              <label class="label-tactile">Display Name</label>
               <input
                 type="text"
                 name="displayName"
@@ -60,13 +81,16 @@
                 (ngModelChange)="displayName.set($event)"
                 class="input-tactile"
               />
+              <p class="text-[11px] text-[#52525B] mt-1">
+                Shown on your Worlds, pages, and profile. Change this anytime without affecting URLs.
+              </p>
             </div>
 
             <div>
-              <label class="label-tactile">Unique &#64;Username Tag</label>
-              <div class="flex items-center bg-white border-[1.5px] border-[#18181B]">
+              <label class="label-tactile">Unique &#64;Username Handle</label>
+              <div class="input-group-tactile flex items-center">
                 <span class="px-3.5 py-2.5 bg-[#18181B] text-[#FAF8F5] font-mono text-sm font-bold">
-                  @
+                  &#64;
                 </span>
                 <input
                   type="text"
@@ -77,6 +101,9 @@
                   class="w-full px-3.5 py-2.5 text-sm font-mono text-[#18181B] focus:outline-none"
                 />
               </div>
+              <p class="text-[11px] text-[#52525B] mt-1">
+                Used in your World URLs (e.g. <span class="font-mono">/worlds/{{ username() || 'handle' }}/my-world</span>). Old links automatically redirect if you change your handle.
+              </p>
             </div>
 
             <div>
@@ -86,7 +113,28 @@
                 name="bio"
                 [ngModel]="bio()"
                 (ngModelChange)="bio.set($event)"
+                placeholder="Dungeon Master, Worldbuilder, Lorekeeper..."
                 class="input-tactile"
+              />
+            </div>
+
+            <!-- Private Profile Toggle -->
+            <div class="p-3.5 bg-[#EAE4DC] border border-[#18181B] flex items-center justify-between gap-3">
+              <div>
+                <div class="text-xs font-bold text-[#18181B] flex items-center gap-1.5">
+                  <app-icon [name]="isPrivate() ? 'lock' : 'globe'" [size]="13" />
+                  <span>Private Profile</span>
+                </div>
+                <div class="text-xs text-[#52525B] mt-0.5">
+                  Hide your created Worlds and recent Pages on your profile page (<span class="font-mono">/users/{{ username() || 'handle' }}</span>) from other users.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                name="isPrivate"
+                [ngModel]="isPrivate()"
+                (ngModelChange)="isPrivate.set($event)"
+                class="w-4 h-4 accent-[#1E40AF] shrink-0"
               />
             </div>
 
@@ -113,12 +161,12 @@
 
       <aside class="lg:col-span-5 card-tactile overflow-hidden bg-[#FAF8F5]">
         <div class="bg-[#1E40AF] text-white px-5 py-3 flex items-center justify-between border-b-2 border-[#18181B]">
-          <span class="font-display text-sm">DIRECTORY // &#64;TAG LOOKUP</span>
+          <span class="font-display text-sm">FIND USERS</span>
         </div>
 
         <div class="p-6 space-y-4">
           <p class="text-xs text-[#52525B] leading-relaxed">
-            Find other DMs or Players by their <strong>&#64;username</strong> or display name.
+            Find other DMs or Players by their <strong>&#64;username</strong> or display name to view their profile and worlds.
           </p>
 
           <form (ngSubmit)="onSearchChroniclers()" class="flex gap-2">
@@ -142,15 +190,24 @@
           @if (hasSearched()) {
             <div class="space-y-2 pt-2">
               @for (item of searchResults(); track item.id) {
-                <div class="p-3 bg-white border border-[#18181B] flex items-center justify-between">
+                <a
+                  [routerLink]="['/users', item.username]"
+                  class="p-3 bg-white border border-[#18181B] hover:bg-[#EAE4DC]/60 flex items-center justify-between transition group block"
+                >
                   <div>
-                    <div class="text-xs font-bold text-[#18181B]">{{ item.display_name }}</div>
-                    <div class="text-xs font-mono font-bold text-[#1E40AF]">@{{ item.username }}</div>
+                    <div class="text-xs font-bold text-[#18181B] group-hover:text-[#1E40AF]">
+                      {{ item.display_name }}
+                    </div>
+                    <div class="text-xs font-mono font-bold text-[#1E40AF]">&#64;{{ item.username }}</div>
                   </div>
-                </div>
+                  <span class="text-xs font-bold text-[#1E40AF] inline-flex items-center gap-1">
+                    <span>View Profile</span>
+                    <app-icon name="chevron-right" [size]="13" />
+                  </span>
+                </a>
               } @empty {
                 <div class="p-3 bg-[#EAE4DC] border border-[#18181B] text-xs text-[#52525B]">
-                  No Chroniclers matched "{{ searchQuery() }}".
+                  No users matched "{{ searchQuery() }}".
                 </div>
               }
             </div>

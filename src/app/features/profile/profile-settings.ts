@@ -4,10 +4,11 @@ import { RouterLink } from '@angular/router';
 import { AuthStore, UserProfile } from '../../core/auth/auth.store';
 import { ToastStore } from '../../core/ui/toast.store';
 import { AlertComponent } from '../../shared/ui/alert';
+import { IconComponent } from '../../shared/ui/icon';
 
 @Component({
   selector: 'app-profile-settings',
-  imports: [FormsModule, RouterLink, AlertComponent],
+  imports: [FormsModule, RouterLink, AlertComponent, IconComponent],
   templateUrl: './profile-settings.html',
 })
 export class ProfileSettingsComponent {
@@ -17,6 +18,7 @@ export class ProfileSettingsComponent {
   readonly displayName = signal('');
   readonly username = signal('');
   readonly bio = signal('');
+  readonly isPrivate = signal(false);
 
   readonly searchQuery = signal('');
   readonly searchResults = signal<UserProfile[]>([]);
@@ -30,6 +32,7 @@ export class ProfileSettingsComponent {
         this.displayName.set(p.display_name);
         this.username.set(p.username);
         this.bio.set(p.bio ?? '');
+        this.isPrivate.set(Boolean(p.is_private));
       }
     });
   }
@@ -39,6 +42,7 @@ export class ProfileSettingsComponent {
       username: this.username(),
       display_name: this.displayName(),
       bio: this.bio(),
+      is_private: this.isPrivate(),
     });
 
     if (ok) {
