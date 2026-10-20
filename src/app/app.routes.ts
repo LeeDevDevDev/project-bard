@@ -100,6 +100,12 @@ export const routes: Routes = [
       import('./features/dashboard/dashboard').then((m) => m.DashboardComponent),
   },
   {
+    path: 'notifications',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/notifications/notifications').then((m) => m.NotificationsComponent),
+  },
+  {
     matcher: worldFolioMatcher,
     canActivate: [authGuard],
     loadComponent: () =>

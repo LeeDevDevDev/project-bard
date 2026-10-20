@@ -185,6 +185,7 @@ body {
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
+    min-height: 2.375rem;
     padding: 0.5rem 0.875rem;
     line-height: 1.25rem;
     background-color: var(--accent-primary);
@@ -216,6 +217,7 @@ body {
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
+    min-height: 2.375rem;
     padding: 0.5rem 0.875rem;
     line-height: 1.25rem;
     background-color: var(--border-strong);
@@ -236,6 +238,7 @@ body {
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
+    min-height: 2.375rem;
     padding: 0.5rem 0.875rem;
     line-height: 1.25rem;
     background-color: #FFFFFF;

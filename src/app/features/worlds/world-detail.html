@@ -1287,7 +1287,7 @@
                             (click)="isConfirmingDeletePage.set(true)"
                             class="px-3 py-2 bg-white text-[#DC2626] hover:bg-[#FEF2F2] border-[1.5px] border-[#DC2626] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                           >
-                            <app-icon name="x" [size]="13" />
+                            <app-icon name="trash" [size]="13" />
                             <span>Delete Page</span>
                           </button>
                         } @else {
@@ -1425,6 +1425,19 @@
                         <app-icon name="feather" [size]="12" />
                         <span>Edit {{ activeLayerTab() === 'secret' ? 'Secret Notes' : 'Page' }}</span>
                       </button>
+                      <button
+                        type="button"
+                        (click)="isConfirmingDeleteActivePage.set(!isConfirmingDeleteActivePage())"
+                        [class]="
+                          isConfirmingDeleteActivePage()
+                            ? 'px-2.5 py-0.5 bg-[#DC2626] text-white border border-white text-xs font-bold cursor-pointer inline-flex items-center gap-1'
+                            : 'px-2.5 py-0.5 bg-zinc-800 text-red-300 border border-zinc-600 text-xs font-bold cursor-pointer hover:bg-[#DC2626] hover:text-white hover:border-[#DC2626] inline-flex items-center gap-1 transition'
+                        "
+                        title="Delete this page"
+                      >
+                        <app-icon name="trash" [size]="11" />
+                        <span>Delete</span>
+                      </button>
                     } @else if (worldStore.canEditActivePage()) {
                       <button
                         type="button"
@@ -1437,6 +1450,42 @@
                     }
                   </div>
                 </div>
+
+                <!-- INLINE DELETE PAGE CONFIRMATION BANNER (WORLD OWNER ONLY) -->
+                @if (isConfirmingDeleteActivePage() && worldStore.isActiveWorldOwner()) {
+                  <div class="p-4 sm:p-5 bg-[#FEF2F2] border-b-2 border-[#DC2626] flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-start gap-2.5 text-xs text-[#DC2626]">
+                      <app-icon name="alert-circle" [size]="16" class="shrink-0 mt-0.5" />
+                      <div>
+                        <div class="font-bold text-sm text-[#18181B]">
+                          Permanently delete "{{ page.title }}"?
+                        </div>
+                        <p class="text-xs text-[#52525B] mt-0.5">
+                          This will permanently delete this page, its Infobox, and any Secret Notes attached to it. This action cannot be undone.
+                        </p>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        (click)="isConfirmingDeleteActivePage.set(false)"
+                        [disabled]="isDeletingPage()"
+                        class="px-3 py-1.5 bg-white text-[#18181B] border border-[#18181B] text-xs font-bold hover:bg-[#EAE4DC] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        (click)="onConfirmDeletePage(page.id)"
+                        [disabled]="isDeletingPage()"
+                        class="px-3 py-1.5 bg-[#DC2626] text-white border border-[#18181B] text-xs font-bold hover:opacity-90 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 shadow-[2px_2px_0px_#18181B]"
+                      >
+                        <app-icon name="trash" [size]="12" />
+                        <span>{{ isDeletingPage() ? 'Deleting Page...' : 'Yes, Delete Page' }}</span>
+                      </button>
+                    </div>
+                  </div>
+                }
 
                 <!-- QUICK PER-PAGE PERMISSIONS PANEL (WORLD OWNER ONLY) -->
                 @if (isManagingPagePermissions() && worldStore.isActiveWorldOwner()) {
@@ -2108,6 +2157,69 @@
                       </button>
                     </div>
                   </form>
+
+                  <!-- ==========================================================
+                       DANGER ZONE: DELETE WORLD & ALL PAGES INSIDE
+                       ========================================================== -->
+                  <div class="mt-8 pt-6 border-t-2 border-[#18181B]">
+                    <div class="p-5 bg-[#FEF2F2] border-[1.5px] border-[#DC2626] space-y-4">
+                      <div class="flex flex-wrap items-start justify-between gap-4">
+                        <div class="space-y-1 max-w-xl">
+                          <div class="font-display text-xs uppercase tracking-wider text-[#DC2626] flex items-center gap-1.5">
+                            <app-icon name="alert-circle" [size]="14" />
+                            <span>Danger Zone &mdash; Delete World</span>
+                          </div>
+                          <p class="text-xs text-[#18181B] leading-relaxed">
+                            Deleting <strong>{{ world.name }}</strong> will permanently delete this World along with
+                            <strong>
+                              all {{ worldStore.totalWorldPageCount() }}
+                              {{ worldStore.totalWorldPageCount() === 1 ? 'page' : 'pages' }}
+                            </strong>, Secret Notes, and member permissions inside it. This action cannot be undone.
+                          </p>
+                        </div>
+
+                        @if (!isConfirmingDeleteWorld()) {
+                          <button
+                            type="button"
+                            (click)="isConfirmingDeleteWorld.set(true)"
+                            class="px-3.5 py-2 bg-white text-[#DC2626] hover:bg-[#DC2626] hover:text-white border-[1.5px] border-[#DC2626] text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 shadow-[2px_2px_0px_#DC2626]"
+                          >
+                            <app-icon name="trash" [size]="13" />
+                            <span>Delete World</span>
+                          </button>
+                        }
+                      </div>
+
+                      @if (isConfirmingDeleteWorld()) {
+                        <div class="p-4 bg-white border-[1.5px] border-[#DC2626] flex flex-wrap items-center justify-between gap-3">
+                          <div class="text-xs font-bold text-[#DC2626]">
+                            Are you sure you want to permanently delete "{{ world.name }}" and all {{ worldStore.totalWorldPageCount() }} {{ worldStore.totalWorldPageCount() === 1 ? 'page' : 'pages' }} inside it?
+                          </div>
+                          <div class="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              (click)="isConfirmingDeleteWorld.set(false)"
+                              [disabled]="isDeletingWorld()"
+                              class="px-3 py-1.5 bg-white text-[#18181B] border border-[#18181B] text-xs font-bold hover:bg-[#EAE4DC] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              (click)="onConfirmDeleteWorld()"
+                              [disabled]="isDeletingWorld()"
+                              class="px-3.5 py-1.5 bg-[#DC2626] text-white border border-[#18181B] text-xs font-bold hover:opacity-90 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 shadow-[2px_2px_0px_#18181B]"
+                            >
+                              <app-icon name="trash" [size]="13" />
+                              <span>
+                                {{ isDeletingWorld() ? 'Deleting World...' : 'Yes, Delete World & All Pages' }}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      }
+                    </div>
+                  </div>
                 </div>
               } @else {
                 <!-- TAB 2: MEMBERS & ROLES MANAGEMENT -->

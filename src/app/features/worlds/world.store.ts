@@ -140,12 +140,56 @@ export interface FollowingActivityItem {
   page?: WorldPageRecord;
 }
 
+export interface RecentFollowerEvent {
+  follower: UserProfile;
+  created_at: string;
+}
+
+export interface AssignedEditorPageItem {
+  page: WorldPageRecord;
+  world: WorldRecord;
+}
+
+export type NotificationKind =
+  | 'world_invite_direct'
+  | 'world_invite_link'
+  | 'page_editor_grant'
+  | 'new_follower'
+  | 'world_activity';
+
+export interface AppNotification {
+  id: string;
+  kind: NotificationKind;
+  created_at: string;
+  isUnseen: boolean;
+  isActionableInvite: boolean;
+  actorId?: string;
+  actorUsername: string;
+  actorDisplayName: string;
+  actorAvatarUrl?: string | null;
+  actorProfile?: UserProfile;
+  title: string;
+  subtitle?: string;
+  badgeLabel: string;
+  badgeTone: 'amber' | 'crimson' | 'cobalt' | 'teal' | 'ink' | 'muted';
+  routeCommands?: string[];
+  directInvite?: DirectWorldInvite;
+  linkInvite?: WorldInvitePreview;
+  world?: WorldRecord;
+  page?: WorldPageRecord;
+}
+
 export interface WorldState {
   myWorlds: WorldRecord[];
   followedWorlds: WorldRecord[];
   communityWorlds: WorldRecord[];
   followingUserIds: string[];
   followingActivityFeed: FollowingActivityItem[];
+  recentFollowerEvents: RecentFollowerEvent[];
+  assignedEditorPages: AssignedEditorPageItem[];
+  seenNotificationIds: string[];
+  hasLoadedNotifications: boolean;
+  isLoadingNotifications: boolean;
   isTogglingFollow: boolean;
   pendingInvitePreview: WorldInvitePreview | null;
   incomingWorldInvites: DirectWorldInvite[];
@@ -173,6 +217,11 @@ const INITIAL_WORLD_STATE: WorldState = {
   communityWorlds: [],
   followingUserIds: [],
   followingActivityFeed: [],
+  recentFollowerEvents: [],
+  assignedEditorPages: [],
+  seenNotificationIds: [],
+  hasLoadedNotifications: false,
+  isLoadingNotifications: false,
   isTogglingFollow: false,
   pendingInvitePreview: null,
   incomingWorldInvites: [],
@@ -223,7 +272,7 @@ export function isUuid(value: string): boolean {
 }
 
 const LIGHTWEIGHT_PAGE_COLUMNS =
-  'id, world_id, creator_id, title, subtitle, category, tags, is_private, trusted_user_ids, created_at, updated_at';
+  'id, world_id, creator_id, title, subtitle, category, tags, is_private, trusted_user_ids, editor_user_ids, allow_all_members_edit, created_at, updated_at';
 
 @Injectable({
   providedIn: 'root',
@@ -238,6 +287,11 @@ export class WorldStore extends SignalStore<WorldState> {
   readonly communityWorlds = this.select((s) => s.communityWorlds);
   readonly followingUserIds = this.select((s) => s.followingUserIds);
   readonly followingActivityFeed = this.select((s) => s.followingActivityFeed);
+  readonly recentFollowerEvents = this.select((s) => s.recentFollowerEvents);
+  readonly assignedEditorPages = this.select((s) => s.assignedEditorPages);
+  readonly seenNotificationIds = this.select((s) => s.seenNotificationIds);
+  readonly hasLoadedNotifications = this.select((s) => s.hasLoadedNotifications);
+  readonly isLoadingNotifications = this.select((s) => s.isLoadingNotifications);
   readonly isTogglingFollow = this.select((s) => s.isTogglingFollow);
   readonly pendingInvitePreview = this.select((s) => s.pendingInvitePreview);
   readonly incomingWorldInvites = this.select((s) => s.incomingWorldInvites);
@@ -265,6 +319,197 @@ export class WorldStore extends SignalStore<WorldState> {
       linkInvite && !directInvites.some((d) => d.world_id === linkInvite.world_id) ? 1 : 0;
     return directInvites.length + linkCount;
   });
+
+  /**
+   * Unified Notifications Feed combining:
+   * 1. Direct `@username` World Invitations
+   * 2. Pending World Invite Link tokens
+   * 3. Per-Page Edit Permission grants
+   * 4. New Followers
+   * 5. Recent World & Page Updates from followed creators & member worlds
+   */
+  readonly notifications = computed<AppNotification[]>(() => {
+    const seenSet = new Set<string>(this.seenNotificationIds());
+    const directInvites = this.incomingWorldInvites();
+    const linkInvite = this.pendingInvitePreview();
+    const editorGrants = this.assignedEditorPages();
+    const followers = this.recentFollowerEvents();
+    const activity = this.followingActivityFeed();
+
+    const items: AppNotification[] = [];
+
+    // 1. Direct @username World Invitations
+    for (const inv of directInvites) {
+      const id = `invite-direct-${inv.invite_id}`;
+      items.push({
+        id,
+        kind: 'world_invite_direct',
+        created_at: inv.created_at || new Date().toISOString(),
+        isUnseen: !seenSet.has(id),
+        isActionableInvite: true,
+        actorId: inv.owner_id,
+        actorUsername: inv.owner_username,
+        actorDisplayName: inv.owner_display_name,
+        actorAvatarUrl: inv.owner_avatar_url,
+        title: `invited you to join "${inv.world_name}" as a ${
+          inv.role === 'trusted' ? 'Trusted Player' : 'Member'
+        }`,
+        subtitle: inv.tagline || `${inv.system} • ${inv.is_public ? 'Public Wiki' : 'Private World'}`,
+        badgeLabel: inv.role === 'trusted' ? 'TRUSTED INVITE' : 'WORLD INVITE',
+        badgeTone: inv.role === 'trusted' ? 'crimson' : 'amber',
+        directInvite: inv,
+      });
+    }
+
+    // 2. Pending Link Invitation (if not already covered by a direct invite for the same world)
+    if (linkInvite && !directInvites.some((d) => d.world_id === linkInvite.world_id)) {
+      const id = `invite-link-${linkInvite.world_id}`;
+      items.push({
+        id,
+        kind: 'world_invite_link',
+        created_at: new Date().toISOString(),
+        isUnseen: !seenSet.has(id),
+        isActionableInvite: true,
+        actorId: linkInvite.owner_id,
+        actorUsername: linkInvite.owner_username,
+        actorDisplayName: linkInvite.owner_display_name,
+        actorAvatarUrl: linkInvite.owner_avatar_url,
+        title: `invited you via invite link to join "${linkInvite.world_name}"`,
+        subtitle:
+          linkInvite.tagline ||
+          `${linkInvite.system} • ${linkInvite.is_public ? 'Public Wiki' : 'Private World'}`,
+        badgeLabel: 'INVITE LINK',
+        badgeTone: 'amber',
+        linkInvite,
+      });
+    }
+
+    // 3. Per-Page Edit Permission Grants
+    for (const grant of editorGrants) {
+      const id = `editor-grant-${grant.page.id}`;
+      const ownerUsername = this.worldOwnerUsername(grant.world);
+      const ownerDisplayName = grant.world.owner?.display_name || 'World Master';
+      const pageSlugVal = grant.page.slug || slugify(grant.page.title);
+      items.push({
+        id,
+        kind: 'page_editor_grant',
+        created_at: grant.page.updated_at || grant.page.created_at,
+        isUnseen: !seenSet.has(id),
+        isActionableInvite: false,
+        actorId: grant.world.owner_id,
+        actorUsername: ownerUsername,
+        actorDisplayName: ownerDisplayName,
+        actorAvatarUrl: grant.world.owner?.avatar_url,
+        title: grant.page.allow_all_members_edit
+          ? `opened "${grant.page.title}" for all members to edit`
+          : `granted you edit access to "${grant.page.title}"`,
+        subtitle: `in ${grant.world.name} • ${grant.page.category}`,
+        badgeLabel: grant.page.allow_all_members_edit ? 'PARTY EDITABLE' : 'PAGE EDITOR',
+        badgeTone: 'cobalt',
+        routeCommands: [
+          '/worlds',
+          ownerUsername,
+          this.worldSlug(grant.world),
+          'pages',
+          pageSlugVal,
+        ],
+        world: grant.world,
+        page: grant.page,
+      });
+    }
+
+    // 4. New Followers
+    for (const f of followers) {
+      const id = `follower-${f.follower.id}`;
+      items.push({
+        id,
+        kind: 'new_follower',
+        created_at: f.created_at,
+        isUnseen: !seenSet.has(id),
+        isActionableInvite: false,
+        actorId: f.follower.id,
+        actorUsername: f.follower.username,
+        actorDisplayName: f.follower.display_name,
+        actorAvatarUrl: f.follower.avatar_url,
+        actorProfile: f.follower,
+        title: 'started following your Worlds',
+        subtitle: f.follower.bio || `@${f.follower.username}`,
+        badgeLabel: 'NEW FOLLOWER',
+        badgeTone: 'teal',
+        routeCommands: ['/users', f.follower.username],
+      });
+    }
+
+    // 5. Recent World & Page Updates from Followed Creators / Member Worlds
+    const editorGrantPageIds = new Set(editorGrants.map((g) => g.page.id));
+    for (const act of activity) {
+      if (act.kind === 'page' && act.page && editorGrantPageIds.has(act.page.id)) {
+        continue;
+      }
+      const id = `activity-${act.id}-${act.updated_at}`;
+      const routeCommands =
+        act.kind === 'page' && act.page
+          ? [
+              '/worlds',
+              act.actorUsername,
+              this.worldSlug(act.world),
+              'pages',
+              act.page.slug || slugify(act.page.title),
+            ]
+          : this.worldRouteCommands(act.world);
+
+      items.push({
+        id,
+        kind: 'world_activity',
+        created_at: act.updated_at,
+        isUnseen: !seenSet.has(id),
+        isActionableInvite: false,
+        actorId: act.world.owner_id,
+        actorUsername: act.actorUsername,
+        actorDisplayName: act.actorDisplayName,
+        actorAvatarUrl: act.actorAvatarUrl,
+        title:
+          act.kind === 'page' && act.page
+            ? `${act.isNew ? 'published a new page' : 'updated'} "${act.page.title}"`
+            : `${act.isNew ? 'created a new World' : 'updated World'} "${act.world.name}"`,
+        subtitle:
+          act.kind === 'page' && act.page
+            ? `in ${act.world.name} • ${act.page.category}`
+            : act.world.tagline || act.world.system,
+        badgeLabel:
+          act.kind === 'page'
+            ? act.isNew
+              ? 'NEW PAGE'
+              : 'PAGE UPDATE'
+            : act.isNew
+              ? 'NEW WORLD'
+              : 'WORLD UPDATE',
+        badgeTone: act.isNew ? 'amber' : 'muted',
+        routeCommands,
+        world: act.world,
+        page: act.page,
+      });
+    }
+
+    return items.sort((a, b) => {
+      if (a.isActionableInvite !== b.isActionableInvite) {
+        return a.isActionableInvite ? -1 : 1;
+      }
+      return b.created_at.localeCompare(a.created_at);
+    });
+  });
+
+  readonly pendingInviteNotifications = computed<AppNotification[]>(() =>
+    this.notifications().filter((n) => n.isActionableInvite)
+  );
+
+  readonly recentActivityNotifications = computed<AppNotification[]>(() =>
+    this.notifications().filter((n) => !n.isActionableInvite)
+  );
+
+  readonly unreadNotificationsCount = computed<number>(() =>
+    this.notifications().filter((n) => n.isUnseen).length
+  );
 
   readonly showDashboardSkeleton = computed(
     () => !this.hasLoadedDashboard() || (this.isLoading() && this.myWorlds().length === 0)
@@ -528,6 +773,7 @@ export class WorldStore extends SignalStore<WorldState> {
 
     // Build the Following Activity Feed (recent page & world updates from followed users / member worlds)
     let activityFeed: FollowingActivityItem[] = [];
+    let assignedEditorPages: AssignedEditorPageItem[] = [];
     if (followedWorlds.length > 0) {
       const worldById = new Map<string, WorldRecord>(followedWorlds.map((w) => [w.id, w]));
       const followedWorldIds = followedWorlds.map((w) => w.id);
@@ -537,12 +783,31 @@ export class WorldStore extends SignalStore<WorldState> {
         .select(LIGHTWEIGHT_PAGE_COLUMNS)
         .in('world_id', followedWorldIds)
         .order('updated_at', { ascending: false })
-        .limit(12);
+        .limit(20);
 
-      const pageItems: FollowingActivityItem[] = (
+      const mappedRecentPages = (
         (recentPagesRes.data ?? []) as Partial<WorldPageRecord>[]
-      )
-        .map((raw) => this.mapRawPage(raw, false))
+      ).map((raw) => this.mapRawPage(raw, false));
+
+      assignedEditorPages = mappedRecentPages
+        .filter((page) => {
+          const parentWorld = worldById.get(page.world_id);
+          if (!parentWorld || page.creator_id === userId) return false;
+          const isMember =
+            (parentWorld.member_ids ?? []).includes(userId) ||
+            (parentWorld.trusted_member_ids ?? []).includes(userId);
+          if (!isMember) return false;
+          return (
+            Boolean(page.allow_all_members_edit) ||
+            (page.editor_user_ids ?? []).includes(userId)
+          );
+        })
+        .map((page) => ({
+          page,
+          world: worldById.get(page.world_id)!,
+        }));
+
+      const pageItems: FollowingActivityItem[] = mappedRecentPages
         .map((page): FollowingActivityItem | null => {
           const parentWorld = worldById.get(page.world_id);
           if (!parentWorld) return null;
@@ -584,7 +849,7 @@ export class WorldStore extends SignalStore<WorldState> {
 
       activityFeed = [...pageItems, ...worldItems]
         .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
-        .slice(0, 10);
+        .slice(0, 12);
     }
 
     this.patchState(
@@ -594,6 +859,7 @@ export class WorldStore extends SignalStore<WorldState> {
         communityWorlds,
         followingUserIds: followingIds,
         followingActivityFeed: activityFeed,
+        assignedEditorPages,
         hasLoadedDashboard: true,
         isLoading: false,
         error: null,
@@ -601,8 +867,171 @@ export class WorldStore extends SignalStore<WorldState> {
       'Dashboard Worlds & Following Feed Loaded'
     );
 
-    void this.checkPendingInviteFromStorage();
-    void this.loadIncomingDirectInvites();
+    void this.loadNotifications();
+  }
+
+  // ============================================================================
+  // NOTIFICATIONS CENTER (`/notifications`) & UNSEEN TRACKING
+  // ============================================================================
+  private seenNotificationsStorageKey(userId: string): string {
+    return `bard_seen_notifications_${userId}`;
+  }
+
+  private loadSeenNotificationIdsFromStorage(userId: string): {
+    initialized: boolean;
+    seenIds: string[];
+  } {
+    if (typeof window === 'undefined' || !userId) {
+      return { initialized: false, seenIds: [] };
+    }
+    try {
+      const raw = window.localStorage.getItem(this.seenNotificationsStorageKey(userId));
+      if (!raw) return { initialized: false, seenIds: [] };
+      const parsed = JSON.parse(raw) as { seenIds?: string[] } | string[];
+      if (Array.isArray(parsed)) {
+        return { initialized: true, seenIds: parsed };
+      }
+      if (parsed && Array.isArray(parsed.seenIds)) {
+        return { initialized: true, seenIds: parsed.seenIds };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return { initialized: false, seenIds: [] };
+  }
+
+  private saveSeenNotificationIdsToStorage(userId: string, seenIds: string[]): void {
+    if (typeof window === 'undefined' || !userId) return;
+    try {
+      window.localStorage.setItem(
+        this.seenNotificationsStorageKey(userId),
+        JSON.stringify({ seenIds: Array.from(new Set(seenIds)) })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  /**
+   * Ensures notifications and pending invitations are loaded for the top navbar bell and `/notifications`.
+   */
+  async ensureNotificationsLoaded(): Promise<void> {
+    if (this.hasLoadedNotifications() || this.isLoadingNotifications()) return;
+    await this.loadNotifications();
+  }
+
+  /**
+   * Refreshes all notification sources (Direct World Invites, Link Invite, Recent Followers,
+   * Page Editor Grants, and Followed World Activity) and syncs unseen state.
+   */
+  async loadNotifications(): Promise<void> {
+    const userId = this.auth.user()?.id;
+    if (!userId) return;
+
+    this.patchState({ isLoadingNotifications: true }, 'Load Notifications');
+
+    const stored = this.loadSeenNotificationIdsFromStorage(userId);
+    if (stored.initialized) {
+      this.patchState({ seenNotificationIds: stored.seenIds }, 'Restore Seen Notifications');
+    }
+
+    // If Dashboard hasn't been loaded yet in this session, load worlds & activity feed too
+    if (!this.hasLoadedDashboard() && !this.isLoading()) {
+      await this.loadDashboardWorlds();
+      return;
+    }
+
+    const [, , followersRes] = await Promise.all([
+      this.checkPendingInviteFromStorage(),
+      this.loadIncomingDirectInvites(),
+      this.supabase
+        .from('user_follows')
+        .select('follower_id, created_at')
+        .eq('following_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(15),
+    ]);
+
+    let recentFollowerEvents: RecentFollowerEvent[] = [];
+    if (!followersRes.error && Array.isArray(followersRes.data) && followersRes.data.length > 0) {
+      const rows = followersRes.data as { follower_id: string; created_at: string }[];
+      const followerIds = Array.from(new Set(rows.map((r) => r.follower_id)));
+      const profilesRes = await this.supabase
+        .from('profiles')
+        .select('*')
+        .in('id', followerIds);
+      const profileMap = new Map<string, UserProfile>(
+        ((profilesRes.data ?? []) as UserProfile[]).map((p) => [p.id, p])
+      );
+      recentFollowerEvents = rows
+        .map((r): RecentFollowerEvent | null => {
+          const prof = profileMap.get(r.follower_id);
+          if (!prof) return null;
+          return {
+            follower: prof,
+            created_at: r.created_at,
+          };
+        })
+        .filter((item): item is RecentFollowerEvent => item !== null);
+    }
+
+    this.patchState(
+      {
+        recentFollowerEvents,
+        hasLoadedNotifications: true,
+        isLoadingNotifications: false,
+      },
+      `Notifications Loaded (${recentFollowerEvents.length} followers)`
+    );
+
+    // First-time baseline initialization: keep all pending invites + up to 2 newest recent notifications
+    // as Unseen so new notifications are highlighted without flooding old history.
+    if (!stored.initialized) {
+      const nonInvites = this.recentActivityNotifications();
+      const autoSeenIds = nonInvites.slice(2).map((n) => n.id);
+      this.saveSeenNotificationIdsToStorage(userId, autoSeenIds);
+      this.patchState(
+        { seenNotificationIds: autoSeenIds },
+        'Seed Initial Seen Notifications Baseline'
+      );
+    }
+  }
+
+  markNotificationSeen(notificationId: string): void {
+    const userId = this.auth.user()?.id;
+    if (!userId || !notificationId) return;
+    if (this.seenNotificationIds().includes(notificationId)) return;
+
+    const next = [...this.seenNotificationIds(), notificationId];
+    this.saveSeenNotificationIdsToStorage(userId, next);
+    this.patchState({ seenNotificationIds: next }, 'Mark Notification Seen');
+  }
+
+  toggleNotificationSeen(notificationId: string): void {
+    const userId = this.auth.user()?.id;
+    if (!userId || !notificationId) return;
+    const current = this.seenNotificationIds();
+    const isCurrentlySeen = current.includes(notificationId);
+    const next = isCurrentlySeen
+      ? current.filter((id) => id !== notificationId)
+      : [...current, notificationId];
+
+    this.saveSeenNotificationIdsToStorage(userId, next);
+    this.patchState(
+      { seenNotificationIds: next },
+      isCurrentlySeen ? 'Mark Notification Unread' : 'Mark Notification Read'
+    );
+  }
+
+  markAllNotificationsSeen(): void {
+    const userId = this.auth.user()?.id;
+    if (!userId) return;
+    const allIds = Array.from(
+      new Set([...this.seenNotificationIds(), ...this.notifications().map((n) => n.id)])
+    );
+    this.saveSeenNotificationIdsToStorage(userId, allIds);
+    this.patchState({ seenNotificationIds: allIds }, 'Mark All Notifications Read');
+    this.toast.info('All notifications marked as read.');
   }
 
   /**
@@ -2873,7 +3302,7 @@ export class WorldStore extends SignalStore<WorldState> {
   }
 
   /**
-   * World Owner action: Deletes a page from the active World.
+   * World Owner action: Deletes a page (and its secret notes) from the active World.
    */
   async deletePage(pageId: string): Promise<boolean> {
     if (!this.isActiveWorldOwner()) return false;
@@ -2882,6 +3311,7 @@ export class WorldStore extends SignalStore<WorldState> {
 
     this.patchState({ isLoading: true, error: null }, `Delete Page (${target.title})`);
 
+    await this.supabase.from('world_page_secrets').delete().eq('page_id', pageId);
     const { error } = await this.supabase.from('world_pages').delete().eq('id', pageId);
     if (error) {
       this.patchState({ isLoading: false, error: error.message }, 'Delete Page Failed');
@@ -2907,6 +3337,9 @@ export class WorldStore extends SignalStore<WorldState> {
 
         return {
           activeWorldPages: s.activeWorldPages.filter((p) => p.id !== pageId),
+          sidebarSearchResults: s.sidebarSearchResults
+            ? s.sidebarSearchResults.filter((p) => p.id !== pageId)
+            : null,
           categorySummaries: nextSummaries,
           categoryPagesState: nextCategoryState,
           activePageId: s.activePageId === pageId ? null : s.activePageId,
@@ -2917,7 +3350,60 @@ export class WorldStore extends SignalStore<WorldState> {
       `Page Deleted (${target.title})`
     );
 
-    this.toast.info(`Deleted "${target.title}".`);
+    this.toast.info(`Deleted page "${target.title}".`);
+    return true;
+  }
+
+  /**
+   * World Owner action: Permanently deletes a World and all of its Pages, Secret Notes, and Invitations.
+   */
+  async deleteWorld(worldId: string): Promise<boolean> {
+    const active = this.activeWorld();
+    const userId = this.auth.user()?.id;
+    if (!active || active.id !== worldId || !userId || !this.isActiveWorldOwner()) {
+      return false;
+    }
+
+    const worldName = active.name;
+    this.patchState({ isLoading: true, error: null }, `Delete World (${worldName})`);
+
+    // Delete child secrets and pages explicitly as well as relying on ON DELETE CASCADE
+    await this.supabase.from('world_page_secrets').delete().eq('world_id', worldId);
+    await this.supabase.from('world_pages').delete().eq('world_id', worldId);
+
+    const { error } = await this.supabase
+      .from('worlds')
+      .delete()
+      .eq('id', worldId)
+      .eq('owner_id', userId);
+
+    if (error) {
+      this.patchState({ isLoading: false, error: error.message }, 'Delete World Failed');
+      this.toast.error(error.message);
+      return false;
+    }
+
+    this.patchState(
+      (s) => ({
+        myWorlds: s.myWorlds.filter((w) => w.id !== worldId),
+        followedWorlds: s.followedWorlds.filter((w) => w.id !== worldId),
+        communityWorlds: s.communityWorlds.filter((w) => w.id !== worldId),
+        activeWorld: null,
+        activeWorldPages: [],
+        categorySummaries: [],
+        categoryPagesState: {},
+        sidebarSearchResults: null,
+        activeWorldMembers: [],
+        activeWorldPendingInvites: [],
+        activePageId: null,
+        activePageSecrets: [],
+        isLoading: false,
+        error: null,
+      }),
+      `World Deleted (${worldName})`
+    );
+
+    this.toast.info(`World "${worldName}" and all of its pages have been permanently deleted.`);
     return true;
   }
 

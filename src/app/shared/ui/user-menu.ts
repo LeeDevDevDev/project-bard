@@ -1,19 +1,47 @@
-import { Component, ElementRef, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, ElementRef, inject, OnInit, signal } from '@angular/core';
+import { RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { WorldStore } from '../../features/worlds/world.store';
 import { IconComponent } from './icon';
 
 @Component({
   selector: 'app-user-menu',
-  imports: [RouterLink, IconComponent],
+  imports: [RouterLink, RouterLinkActive, IconComponent],
   host: {
-    class: 'relative inline-block text-left',
+    class: 'relative inline-flex items-center gap-2.5 text-left',
     '(document:click)': 'onDocumentClick($event)',
     '(document:keydown.escape)': 'closeMenu()',
   },
   template: `
-    <!-- Top Bar Trigger Button (Just Display Name + Avatar/Icon + Chevron) -->
+    <!-- Top Bar Notifications Button (Matched height & proportions with peer buttons) -->
+    <a
+      routerLink="/notifications"
+      routerLinkActive="shadow-[2px_2px_0px_#18181B] bg-[#EAE4DC]"
+      (click)="closeMenu()"
+      [class]="
+        worldStore.unreadNotificationsCount() > 0 || worldStore.totalPendingInvitesCount() > 0
+          ? 'btn-secondary !bg-[#F59E0B] hover:!bg-[#F59E0B]/90 !text-[#18181B] shadow-[2px_2px_0px_#18181B] cursor-pointer relative'
+          : 'btn-secondary cursor-pointer relative'
+      "
+      title="Notifications &amp; World Invitations"
+    >
+      <app-icon name="bell" [size]="14" />
+      <span class="hidden sm:inline">Notifications</span>
+      @if (worldStore.unreadNotificationsCount() > 0) {
+        <span
+          class="px-1.5 py-0.5 leading-none bg-[#18181B] text-[#FAF8F5] font-mono text-[10px] font-bold"
+        >
+          {{ worldStore.unreadNotificationsCount() }}
+        </span>
+      } @else if (worldStore.totalPendingInvitesCount() > 0) {
+        <span
+          class="w-2 h-2 rounded-full bg-[#18181B]"
+          title="Pending World Invitations"
+        ></span>
+      }
+    </a>
+
+    <!-- Top Bar Trigger Button (Display Name + Avatar/Icon + Chevron) -->
     <button
       type="button"
       (click)="toggleMenu()"
@@ -30,14 +58,6 @@ import { IconComponent } from './icon';
         <app-icon name="user" [size]="14" />
       }
       <span class="truncate max-w-[140px]">{{ auth.displayName() }}</span>
-      @if (worldStore.totalPendingInvitesCount() > 0) {
-        <span
-          class="px-1.5 py-0.2 bg-[#F59E0B] border border-[#18181B] text-[#18181B] font-mono text-[10px] font-bold"
-          title="You have pending World Invitations"
-        >
-          {{ worldStore.totalPendingInvitesCount() }}
-        </span>
-      }
       <app-icon
         name="chevron-down"
         [size]="13"
@@ -75,21 +95,29 @@ import { IconComponent } from './icon';
 
         <!-- Navigation Links -->
         <div class="py-1">
-          @if (worldStore.totalPendingInvitesCount() > 0) {
-            <a
-              routerLink="/dashboard"
-              (click)="closeMenu()"
-              class="w-full px-3.5 py-2 font-bold text-[#18181B] bg-[#FEF3C7]/60 hover:bg-[#F59E0B]/30 flex items-center justify-between gap-2 transition"
-            >
-              <span class="flex items-center gap-2.5">
-                <app-icon name="bell" [size]="14" />
-                <span>World Invitations</span>
-              </span>
+          <a
+            routerLink="/notifications"
+            (click)="closeMenu()"
+            [class]="
+              worldStore.unreadNotificationsCount() > 0
+                ? 'w-full px-3.5 py-2 font-bold text-[#18181B] bg-[#FEF3C7]/60 hover:bg-[#F59E0B]/30 flex items-center justify-between gap-2 transition'
+                : 'w-full px-3.5 py-2 font-bold text-[#18181B] hover:bg-[#EAE4DC] flex items-center justify-between gap-2 transition'
+            "
+          >
+            <span class="flex items-center gap-2.5">
+              <app-icon name="bell" [size]="14" />
+              <span>Notifications</span>
+            </span>
+            @if (worldStore.unreadNotificationsCount() > 0) {
               <span class="px-1.5 py-0.2 bg-[#F59E0B] border border-[#18181B] text-[#18181B] font-mono text-[10px] font-bold">
+                {{ worldStore.unreadNotificationsCount() }}
+              </span>
+            } @else if (worldStore.totalPendingInvitesCount() > 0) {
+              <span class="px-1.5 py-0.2 bg-[#EAE4DC] border border-[#18181B] text-[#18181B] font-mono text-[10px] font-bold">
                 {{ worldStore.totalPendingInvitesCount() }}
               </span>
-            </a>
-          }
+            }
+          </a>
           @if (auth.username()) {
             <a
               [routerLink]="['/users', auth.username()]"
@@ -125,12 +153,16 @@ import { IconComponent } from './icon';
     }
   `,
 })
-export class UserMenuComponent {
+export class UserMenuComponent implements OnInit {
   readonly auth = inject(AuthStore);
   readonly worldStore = inject(WorldStore);
   private readonly hostEl = inject(ElementRef<HTMLElement>);
 
   readonly isOpen = signal(false);
+
+  ngOnInit(): void {
+    void this.worldStore.ensureNotificationsLoaded();
+  }
 
   toggleMenu(): void {
     this.isOpen.update((v) => !v);

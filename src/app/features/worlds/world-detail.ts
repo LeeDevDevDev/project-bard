@@ -62,6 +62,8 @@ export class WorldDetailComponent implements OnInit {
   readonly editOverview = signal('');
   readonly editIsPublic = signal(true);
   readonly editAllowMemberPageCreation = signal(false);
+  readonly isConfirmingDeleteWorld = signal(false);
+  readonly isDeletingWorld = signal(false);
 
   // Page Composer State (Used for both Creating and Editing a Wiki Page / Note)
   readonly isComposingPage = signal(false);
@@ -89,6 +91,7 @@ export class WorldDetailComponent implements OnInit {
   readonly pageEditorRoleFilter = signal<'all' | 'trusted' | 'member'>('all');
   readonly pageEditorHighlightIndex = signal(0);
   readonly isConfirmingDeletePage = signal(false);
+  readonly isConfirmingDeleteActivePage = signal(false);
   readonly isDeletingPage = signal(false);
 
   // Quick Page Permissions Panel State (in Page View for World Owner)
@@ -541,6 +544,8 @@ export class WorldDetailComponent implements OnInit {
       this.isComposingPage.set(false);
       this.editingPageId.set(null);
       this.isManagingPagePermissions.set(false);
+      this.isConfirmingDeleteActivePage.set(false);
+      this.isConfirmingDeleteWorld.set(false);
       this.activeLayerTab.set('public');
 
       const isDifferentWorld = !this.worldStore.matchesActiveWorld(worldParam, ownerParam);
@@ -1064,8 +1069,8 @@ export class WorldDetailComponent implements OnInit {
     }
   }
 
-  async onConfirmDeletePage(): Promise<void> {
-    const pageId = this.editingPageId();
+  async onConfirmDeletePage(targetPageId?: string): Promise<void> {
+    const pageId = targetPageId || this.editingPageId() || this.worldStore.activePage()?.id;
     const w = this.worldStore.activeWorld();
     if (!pageId || !w || this.isDeletingPage()) return;
 
@@ -1075,6 +1080,7 @@ export class WorldDetailComponent implements OnInit {
 
     if (ok) {
       this.isConfirmingDeletePage.set(false);
+      this.isConfirmingDeleteActivePage.set(false);
       this.isComposingPage.set(false);
       this.editingPageId.set(null);
       await this.router.navigate(this.worldStore.worldRouteCommands(w));
@@ -1583,6 +1589,7 @@ export class WorldDetailComponent implements OnInit {
     const w = this.worldStore.activeWorld();
     if (!w) return;
     this.isComposingPage.set(false);
+    this.isConfirmingDeleteWorld.set(false);
     this.editName.set(w.name);
     this.editTagline.set(w.tagline);
     this.editSystem.set(w.system);
@@ -1598,6 +1605,7 @@ export class WorldDetailComponent implements OnInit {
 
   switchWorldSettingsTab(tab: 'overview' | 'members'): void {
     this.worldSettingsTab.set(tab);
+    this.isConfirmingDeleteWorld.set(false);
     const w = this.worldStore.activeWorld();
     if (!w) return;
     void this.router.navigate([...this.worldStore.worldRouteCommands(w), 'settings'], {
@@ -1608,9 +1616,25 @@ export class WorldDetailComponent implements OnInit {
 
   closeWorldSettings(): void {
     this.isEditingWorld.set(false);
+    this.isConfirmingDeleteWorld.set(false);
     const w = this.worldStore.activeWorld();
     if (w) {
       void this.router.navigate(this.worldStore.worldRouteCommands(w));
+    }
+  }
+
+  async onConfirmDeleteWorld(): Promise<void> {
+    const w = this.worldStore.activeWorld();
+    if (!w || this.isDeletingWorld()) return;
+
+    this.isDeletingWorld.set(true);
+    const ok = await this.worldStore.deleteWorld(w.id);
+    this.isDeletingWorld.set(false);
+
+    if (ok) {
+      this.isConfirmingDeleteWorld.set(false);
+      this.isEditingWorld.set(false);
+      await this.router.navigateByUrl('/dashboard');
     }
   }
 
