@@ -1,6 +1,7 @@
 import { Component, ElementRef, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
+import { WorldStore } from '../../features/worlds/world.store';
 import { IconComponent } from './icon';
 
 @Component({
@@ -29,6 +30,14 @@ import { IconComponent } from './icon';
         <app-icon name="user" [size]="14" />
       }
       <span class="truncate max-w-[140px]">{{ auth.displayName() }}</span>
+      @if (worldStore.totalPendingInvitesCount() > 0) {
+        <span
+          class="px-1.5 py-0.2 bg-[#F59E0B] border border-[#18181B] text-[#18181B] font-mono text-[10px] font-bold"
+          title="You have pending World Invitations"
+        >
+          {{ worldStore.totalPendingInvitesCount() }}
+        </span>
+      }
       <app-icon
         name="chevron-down"
         [size]="13"
@@ -66,6 +75,21 @@ import { IconComponent } from './icon';
 
         <!-- Navigation Links -->
         <div class="py-1">
+          @if (worldStore.totalPendingInvitesCount() > 0) {
+            <a
+              routerLink="/dashboard"
+              (click)="closeMenu()"
+              class="w-full px-3.5 py-2 font-bold text-[#18181B] bg-[#FEF3C7]/60 hover:bg-[#F59E0B]/30 flex items-center justify-between gap-2 transition"
+            >
+              <span class="flex items-center gap-2.5">
+                <app-icon name="bell" [size]="14" />
+                <span>World Invitations</span>
+              </span>
+              <span class="px-1.5 py-0.2 bg-[#F59E0B] border border-[#18181B] text-[#18181B] font-mono text-[10px] font-bold">
+                {{ worldStore.totalPendingInvitesCount() }}
+              </span>
+            </a>
+          }
           @if (auth.username()) {
             <a
               [routerLink]="['/users', auth.username()]"
@@ -103,6 +127,7 @@ import { IconComponent } from './icon';
 })
 export class UserMenuComponent {
   readonly auth = inject(AuthStore);
+  readonly worldStore = inject(WorldStore);
   private readonly hostEl = inject(ElementRef<HTMLElement>);
 
   readonly isOpen = signal(false);

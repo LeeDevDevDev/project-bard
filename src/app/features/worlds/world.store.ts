@@ -37,6 +37,31 @@ export interface WorldInvitePreview {
   is_already_member: boolean;
 }
 
+export interface DirectWorldInvite {
+  invite_id: string;
+  world_id: string;
+  world_name: string;
+  world_slug: string;
+  tagline: string;
+  system: string;
+  is_public: boolean;
+  role: 'member' | 'trusted';
+  created_at: string;
+  owner_id: string;
+  owner_username: string;
+  owner_display_name: string;
+  owner_avatar_url: string | null;
+}
+
+export interface OutgoingWorldInvite {
+  id: string;
+  world_id: string;
+  invited_user_id: string;
+  role: 'member' | 'trusted';
+  created_at: string;
+  invited_user?: UserProfile;
+}
+
 export interface InfoboxField {
   label: string;
   value: string;
@@ -120,6 +145,7 @@ export interface WorldState {
   followingActivityFeed: FollowingActivityItem[];
   isTogglingFollow: boolean;
   pendingInvitePreview: WorldInvitePreview | null;
+  incomingWorldInvites: DirectWorldInvite[];
   isProcessingInvite: boolean;
   activeWorld: WorldRecord | null;
   activeWorldPages: WorldPageRecord[];
@@ -128,6 +154,7 @@ export interface WorldState {
   sidebarSearchResults: WorldPageRecord[] | null;
   isSearchingSidebar: boolean;
   activeWorldMembers: UserProfile[];
+  activeWorldPendingInvites: OutgoingWorldInvite[];
   activePageId: string | null;
   activePageSecrets: PageSecretBlock[];
   hasLoadedDashboard: boolean;
@@ -145,6 +172,7 @@ const INITIAL_WORLD_STATE: WorldState = {
   followingActivityFeed: [],
   isTogglingFollow: false,
   pendingInvitePreview: null,
+  incomingWorldInvites: [],
   isProcessingInvite: false,
   activeWorld: null,
   activeWorldPages: [],
@@ -153,6 +181,7 @@ const INITIAL_WORLD_STATE: WorldState = {
   sidebarSearchResults: null,
   isSearchingSidebar: false,
   activeWorldMembers: [],
+  activeWorldPendingInvites: [],
   activePageId: null,
   activePageSecrets: [],
   hasLoadedDashboard: false,
@@ -208,6 +237,7 @@ export class WorldStore extends SignalStore<WorldState> {
   readonly followingActivityFeed = this.select((s) => s.followingActivityFeed);
   readonly isTogglingFollow = this.select((s) => s.isTogglingFollow);
   readonly pendingInvitePreview = this.select((s) => s.pendingInvitePreview);
+  readonly incomingWorldInvites = this.select((s) => s.incomingWorldInvites);
   readonly isProcessingInvite = this.select((s) => s.isProcessingInvite);
   readonly activeWorld = this.select((s) => s.activeWorld);
   readonly activeWorldPages = this.select((s) => s.activeWorldPages);
@@ -216,6 +246,7 @@ export class WorldStore extends SignalStore<WorldState> {
   readonly sidebarSearchResults = this.select((s) => s.sidebarSearchResults);
   readonly isSearchingSidebar = this.select((s) => s.isSearchingSidebar);
   readonly activeWorldMembers = this.select((s) => s.activeWorldMembers);
+  readonly activeWorldPendingInvites = this.select((s) => s.activeWorldPendingInvites);
   readonly activePageId = this.select((s) => s.activePageId);
   readonly activePageSecrets = this.select((s) => s.activePageSecrets);
   readonly hasLoadedDashboard = this.select((s) => s.hasLoadedDashboard);
@@ -223,6 +254,14 @@ export class WorldStore extends SignalStore<WorldState> {
   readonly isLoadingSidebar = this.select((s) => s.isLoadingSidebar);
   readonly isLoadingPage = this.select((s) => s.isLoadingPage);
   readonly error = this.select((s) => s.error);
+
+  readonly totalPendingInvitesCount = computed<number>(() => {
+    const linkInvite = this.pendingInvitePreview();
+    const directInvites = this.incomingWorldInvites();
+    const linkCount =
+      linkInvite && !directInvites.some((d) => d.world_id === linkInvite.world_id) ? 1 : 0;
+    return directInvites.length + linkCount;
+  });
 
   readonly showDashboardSkeleton = computed(
     () => !this.hasLoadedDashboard() || (this.isLoading() && this.myWorlds().length === 0)
@@ -501,6 +540,7 @@ export class WorldStore extends SignalStore<WorldState> {
     );
 
     void this.checkPendingInviteFromStorage();
+    void this.loadIncomingDirectInvites();
   }
 
   /**
@@ -826,6 +866,113 @@ export class WorldStore extends SignalStore<WorldState> {
   declinePendingInvite(): void {
     this.clearPendingInviteToken();
     this.toast.info('Invitation declined.');
+  }
+
+  /**
+   * Loads any pending direct `@username` world invitations for the signed-in user.
+   */
+  async loadIncomingDirectInvites(): Promise<void> {
+    const userId = this.auth.user()?.id;
+    if (!userId) return;
+
+    const rpcRes = await this.supabase.rpc('get_my_world_invites');
+    if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+      const invites: DirectWorldInvite[] = (
+        rpcRes.data as {
+          invite_id: string;
+          world_id: string;
+          world_name: string;
+          world_slug: string;
+          tagline: string;
+          system: string;
+          is_public: boolean;
+          role: string;
+          created_at: string;
+          owner_id: string;
+          owner_username: string;
+          owner_display_name: string;
+          owner_avatar_url: string | null;
+        }[]
+      ).map((row) => ({
+        invite_id: row.invite_id,
+        world_id: row.world_id,
+        world_name: row.world_name,
+        world_slug: row.world_slug || slugify(row.world_name),
+        tagline: row.tagline ?? '',
+        system: row.system || 'Custom System',
+        is_public: Boolean(row.is_public),
+        role: row.role === 'trusted' ? 'trusted' : 'member',
+        created_at: row.created_at,
+        owner_id: row.owner_id,
+        owner_username: row.owner_username || 'chronicler',
+        owner_display_name: row.owner_display_name || 'Chronicler',
+        owner_avatar_url: row.owner_avatar_url ?? null,
+      }));
+
+      this.patchState(
+        { incomingWorldInvites: invites },
+        `Incoming Direct World Invites Loaded (${invites.length})`
+      );
+    }
+  }
+
+  /**
+   * Accepts or declines a direct `@username` World Invitation.
+   */
+  async respondToDirectWorldInvite(
+    inviteId: string,
+    accept: boolean
+  ): Promise<{ ownerUsername: string; worldSlug: string; worldName: string } | null> {
+    if (!inviteId) return null;
+
+    this.patchState({ isProcessingInvite: true }, 'Respond to Direct World Invite');
+
+    const rpcRes = await this.supabase.rpc('respond_to_world_invite', {
+      p_invite_id: inviteId,
+      p_accept: accept,
+    });
+
+    if (rpcRes.error) {
+      this.patchState({ isProcessingInvite: false }, 'Respond to Direct Invite Failed');
+      this.toast.error(rpcRes.error.message || 'Could not process invitation.');
+      return null;
+    }
+
+    this.patchState(
+      (s) => ({
+        isProcessingInvite: false,
+        incomingWorldInvites: s.incomingWorldInvites.filter(
+          (inv) => inv.invite_id !== inviteId
+        ),
+        hasLoadedDashboard: accept ? false : s.hasLoadedDashboard,
+      }),
+      accept ? 'Direct World Invite Accepted' : 'Direct World Invite Declined'
+    );
+
+    if (!accept) {
+      this.toast.info('Invitation declined.');
+      return null;
+    }
+
+    if (Array.isArray(rpcRes.data) && rpcRes.data.length > 0) {
+      const joined = rpcRes.data[0] as {
+        world_id: string;
+        world_name: string;
+        world_slug: string;
+        owner_username: string;
+        role: string;
+      };
+      const roleLabel = joined.role === 'trusted' ? 'Trusted Player' : 'Member';
+      this.toast.info(`You joined "${joined.world_name}" as a ${roleLabel}!`);
+      return {
+        ownerUsername: joined.owner_username || 'chronicler',
+        worldSlug: joined.world_slug || slugify(joined.world_name),
+        worldName: joined.world_name,
+      };
+    }
+
+    await this.loadDashboardWorlds();
+    return null;
   }
 
   /**
@@ -1324,6 +1471,7 @@ export class WorldStore extends SignalStore<WorldState> {
       {
         isLoading: true,
         isLoadingSidebar: true,
+        isLoadingPage: Boolean(initialPageParam),
         error: null,
         activePageId: null,
         activePageSecrets: [],
@@ -1462,6 +1610,7 @@ export class WorldStore extends SignalStore<WorldState> {
           activeWorldMembers: [],
           isLoading: false,
           isLoadingSidebar: false,
+          isLoadingPage: false,
           error: msg,
         },
         'Load World Failed'
@@ -1473,6 +1622,7 @@ export class WorldStore extends SignalStore<WorldState> {
     this.patchState(
       {
         activeWorld: resolvedWorld,
+        activeWorldPages: [],
         categorySummaries: [],
         categoryPagesState: {},
       },
@@ -1540,6 +1690,7 @@ export class WorldStore extends SignalStore<WorldState> {
         categorySummaries: summaries,
         categoryPagesState: {},
         activeWorldMembers: resolvedMembers,
+        activeWorldPendingInvites: [],
         isLoading: false,
         isLoadingSidebar: false,
         error: null,
@@ -1547,9 +1698,70 @@ export class WorldStore extends SignalStore<WorldState> {
       'World, Category Summaries & Members Loaded'
     );
 
+    if (resolvedWorld.owner_id === this.auth.user()?.id) {
+      void this.loadActiveWorldPendingInvites(resolvedWorld.id);
+    }
+    if (!this.hasLoadedDashboard()) {
+      void this.loadIncomingDirectInvites();
+    }
+
     if (initialPageParam) {
       await this.selectPage(initialPageParam);
     }
+  }
+
+  /**
+   * Loads pending direct `@username` invitations sent by the World Owner for `worldId`.
+   */
+  async loadActiveWorldPendingInvites(worldId: string): Promise<void> {
+    const res = await this.supabase
+      .from('world_member_invites')
+      .select('id, world_id, invited_user_id, role, created_at')
+      .eq('world_id', worldId)
+      .order('created_at', { ascending: false });
+
+    if (res.error || !res.data) {
+      return;
+    }
+
+    const rawInvites = res.data as {
+      id: string;
+      world_id: string;
+      invited_user_id: string;
+      role: string;
+      created_at: string;
+    }[];
+
+    if (rawInvites.length === 0) {
+      this.patchState({ activeWorldPendingInvites: [] }, 'No Outgoing World Invites');
+      return;
+    }
+
+    const userIds = Array.from(new Set(rawInvites.map((i) => i.invited_user_id)));
+    const profilesRes = await this.supabase
+      .from('profiles')
+      .select('*')
+      .in('id', userIds);
+
+    const profileMap = new Map<string, UserProfile>(
+      ((profilesRes.data ?? []) as UserProfile[]).map((p) => [p.id, p])
+    );
+
+    const resolvedInvites: OutgoingWorldInvite[] = rawInvites
+      .map((inv) => ({
+        id: inv.id,
+        world_id: inv.world_id,
+        invited_user_id: inv.invited_user_id,
+        role: (inv.role === 'trusted' ? 'trusted' : 'member') as 'member' | 'trusted',
+        created_at: inv.created_at,
+        invited_user: profileMap.get(inv.invited_user_id),
+      }))
+      .filter((inv) => Boolean(inv.invited_user));
+
+    this.patchState(
+      { activeWorldPendingInvites: resolvedInvites },
+      `Outgoing World Invites Loaded (${resolvedInvites.length})`
+    );
   }
 
   /**
@@ -1792,7 +2004,8 @@ export class WorldStore extends SignalStore<WorldState> {
     role: 'member' | 'trusted' = 'member'
   ): Promise<boolean> {
     const active = this.activeWorld();
-    if (!active || !this.isActiveWorldOwner()) return false;
+    const userId = this.auth.user()?.id;
+    if (!active || !userId || !this.isActiveWorldOwner()) return false;
     if (member.id === active.owner_id) {
       this.toast.info(`@${member.username} is already the owner of this World.`);
       return false;
@@ -1804,66 +2017,135 @@ export class WorldStore extends SignalStore<WorldState> {
       return false;
     }
 
-    const nextMembers = [...existingMembers, member].sort((a, b) =>
-      a.display_name.localeCompare(b.display_name)
+    const existingInvite = this.activeWorldPendingInvites().find(
+      (inv) => inv.invited_user_id === member.id
     );
-    const nextMemberIds = nextMembers.map((m) => m.id);
-    const existingTrustedIds = active.trusted_member_ids ?? [];
-    const nextTrustedIds =
-      role === 'trusted'
-        ? Array.from(new Set([...existingTrustedIds, member.id]))
-        : existingTrustedIds;
+    if (existingInvite) {
+      if (existingInvite.role !== role) {
+        return this.updatePendingInviteRole(existingInvite.id, role);
+      }
+      this.toast.info(
+        `@${member.username} already has a pending invitation to ${active.name}.`
+      );
+      return false;
+    }
 
-    // 1. Optimistically update state immediately
+    const { data, error } = await this.supabase
+      .from('world_member_invites')
+      .upsert(
+        {
+          world_id: active.id,
+          invited_user_id: member.id,
+          invited_by: userId,
+          role,
+        },
+        { onConflict: 'world_id,invited_user_id' }
+      )
+      .select('id, world_id, invited_user_id, role, created_at')
+      .single();
+
+    if (error || !data) {
+      this.toast.error(
+        error?.message ||
+          'Could not send invitation. Please re-run the latest SQL migration in Supabase.'
+      );
+      return false;
+    }
+
+    const createdInvite: OutgoingWorldInvite = {
+      id: data.id as string,
+      world_id: data.world_id as string,
+      invited_user_id: data.invited_user_id as string,
+      role: (data.role === 'trusted' ? 'trusted' : 'member') as 'member' | 'trusted',
+      created_at: data.created_at as string,
+      invited_user: member,
+    };
+
     this.patchState(
       (s) => ({
-        activeWorldMembers: nextMembers,
-        activeWorld: s.activeWorld
-          ? {
-              ...s.activeWorld,
-              member_ids: nextMemberIds,
-              trusted_member_ids: nextTrustedIds,
-            }
-          : null,
-        activeWorldPages:
-          role === 'trusted'
-            ? s.activeWorldPages.map((p) => ({
-                ...p,
-                trusted_user_ids: Array.from(
-                  new Set([...(p.trusted_user_ids ?? []), member.id])
-                ),
-              }))
-            : s.activeWorldPages,
+        activeWorldPendingInvites: [
+          createdInvite,
+          ...s.activeWorldPendingInvites.filter((i) => i.id !== createdInvite.id),
+        ],
       }),
-      `Add World Member (@${member.username}, ${role})`
+      `Sent World Invite (@${member.username}, ${role})`
     );
-
-    // 2. Persist on `worlds.member_ids` (and `trusted_member_ids` if trusted)
-    const updateRes = await this.supabase
-      .from('worlds')
-      .update({
-        member_ids: nextMemberIds,
-        trusted_member_ids: nextTrustedIds,
-      })
-      .eq('id', active.id);
-
-    if (updateRes.error && updateRes.error.message.includes('trusted_member_ids')) {
-      await this.supabase
-        .from('worlds')
-        .update({ member_ids: nextMemberIds })
-        .eq('id', active.id);
-    }
-
-    // 3. If added as a Trusted Player, sync `trusted_user_ids` across this world's pages & secrets
-    if (role === 'trusted') {
-      await this.syncMemberTrustedClearance(active.id, member.id, true);
-    }
 
     const roleLabel = role === 'trusted' ? 'Trusted Player' : 'Member';
     this.toast.info(
-      `Added ${member.display_name} (@${member.username}) to ${active.name} as ${roleLabel}.`
+      `Invitation sent to ${member.display_name} (@${member.username}) as ${roleLabel}! They will join once they accept.`
     );
     return true;
+  }
+
+  async updatePendingInviteRole(
+    inviteId: string,
+    role: 'member' | 'trusted'
+  ): Promise<boolean> {
+    const active = this.activeWorld();
+    if (!active || !this.isActiveWorldOwner()) return false;
+
+    const target = this.activeWorldPendingInvites().find((i) => i.id === inviteId);
+    if (!target || target.role === role) return true;
+
+    this.patchState(
+      (s) => ({
+        activeWorldPendingInvites: s.activeWorldPendingInvites.map((inv) =>
+          inv.id === inviteId ? { ...inv, role } : inv
+        ),
+      }),
+      `Update Pending Invite Role (${inviteId} -> ${role})`
+    );
+
+    const { error } = await this.supabase
+      .from('world_member_invites')
+      .update({ role })
+      .eq('id', inviteId);
+
+    if (error) {
+      this.toast.error(error.message);
+      return false;
+    }
+
+    if (target.invited_user) {
+      const roleLabel = role === 'trusted' ? 'Trusted Player' : 'Member';
+      this.toast.info(
+        `Updated pending invite for @${target.invited_user.username} to ${roleLabel}.`
+      );
+    }
+    return true;
+  }
+
+  async cancelWorldInvite(inviteId: string): Promise<void> {
+    const active = this.activeWorld();
+    if (!active || !this.isActiveWorldOwner()) return;
+
+    const target = this.activeWorldPendingInvites().find((i) => i.id === inviteId);
+
+    this.patchState(
+      (s) => ({
+        activeWorldPendingInvites: s.activeWorldPendingInvites.filter(
+          (inv) => inv.id !== inviteId
+        ),
+      }),
+      `Cancel World Invite (${inviteId})`
+    );
+
+    const { error } = await this.supabase
+      .from('world_member_invites')
+      .delete()
+      .eq('id', inviteId);
+
+    if (error) {
+      this.toast.error(error.message);
+      return;
+    }
+
+    if (target?.invited_user) {
+      this.toast.info(
+        `Cancelled pending invitation for @${target.invited_user.username}.`
+      );
+    }
   }
 
   async updateWorldMemberRole(

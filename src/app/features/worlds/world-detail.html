@@ -1232,6 +1232,39 @@
                 </aside>
               }
             </div>
+          } @else if (worldStore.isLoadingPage()) {
+            <!-- ============================================================
+                 MODE 2B: PAGE FOLIO SKELETON (INITIAL DIRECT PAGE RELOAD)
+                 ============================================================ -->
+            <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+              <div class="xl:col-span-8">
+                <article class="card-tactile bg-[#FAF8F5] overflow-hidden animate-pulse">
+                  <div class="bg-[#18181B] px-5 py-2.5 h-10 border-b-2 border-[#18181B]"></div>
+                  <div class="p-6 sm:p-10 space-y-6">
+                    <div class="border-b-2 border-[#18181B] pb-5 space-y-2.5">
+                      <div class="h-8 w-64 bg-[#EAE4DC] border border-[#D6D0C4]"></div>
+                      <div class="h-4 w-48 bg-[#EAE4DC]/70"></div>
+                    </div>
+                    <div class="space-y-3 py-2">
+                      <div class="h-4 w-3/4 bg-[#EAE4DC]"></div>
+                      <div class="h-4 w-full bg-[#EAE4DC]"></div>
+                      <div class="h-4 w-5/6 bg-[#EAE4DC]"></div>
+                      <div class="h-4 w-2/3 bg-[#EAE4DC]"></div>
+                    </div>
+                  </div>
+                </article>
+              </div>
+              <aside class="xl:col-span-4">
+                <div class="card-tactile bg-[#FAF8F5] overflow-hidden animate-pulse">
+                  <div class="bg-[#18181B] px-4 py-2.5 h-9"></div>
+                  <div class="p-4 space-y-3">
+                    <div class="h-4 w-full bg-[#EAE4DC]"></div>
+                    <div class="h-4 w-3/4 bg-[#EAE4DC]"></div>
+                    <div class="h-4 w-2/3 bg-[#EAE4DC]"></div>
+                  </div>
+                </div>
+              </aside>
+            </div>
           } @else if (isEditingWorld()) {
             <!-- ============================================================
                  MODE 3: DEDICATED WORLD SETTINGS VIEW (OVERVIEW & MEMBERS TABS)
@@ -1458,15 +1491,15 @@
                       </button>
                     </div>
 
-                    <!-- 2. Add Existing User by @username + Role Selector -->
+                    <!-- 2. Invite Existing User by @username + Role Selector -->
                     <div class="p-5 bg-white border-[1.5px] border-[#18181B] space-y-3">
                       <div class="flex flex-wrap items-center justify-between gap-2">
                         <span class="font-display text-sm text-[#18181B] flex items-center gap-1.5">
-                          <app-icon name="plus" [size]="14" />
-                          <span>ADD USER BY &#64;USERNAME</span>
+                          <app-icon name="mail" [size]="14" />
+                          <span>INVITE USER BY &#64;USERNAME</span>
                         </span>
 
-                        <!-- Role Selector for New Member -->
+                        <!-- Role Selector for New Invitation -->
                         <div class="inline-flex border border-[#18181B] bg-[#EAE4DC]">
                           <button
                             type="button"
@@ -1495,7 +1528,7 @@
                       </div>
 
                       <p class="text-xs text-[#52525B]">
-                        Search by <code class="font-mono">&#64;username</code> or display name to add a player directly as a <strong>{{ newMemberRole() === 'trusted' ? 'Trusted Player' : 'Member' }}</strong>:
+                        Search by <code class="font-mono">&#64;username</code> or display name to send a <strong>{{ newMemberRole() === 'trusted' ? 'Trusted Player' : 'Member' }}</strong> invitation (they will join once they accept):
                       </p>
 
                       <div class="relative">
@@ -1550,7 +1583,7 @@
                                         : 'px-2 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-[#18181B] font-mono font-bold text-[10px] uppercase shrink-0'
                                   "
                                 >
-                                  + Add {{ newMemberRole() === 'trusted' ? 'Trusted' : 'Member' }}
+                                  + Invite {{ newMemberRole() === 'trusted' ? 'Trusted' : 'Member' }}
                                 </span>
                               </button>
                             }
@@ -1563,6 +1596,94 @@
                       </div>
                     </div>
                   </div>
+
+                  <!-- Pending Outgoing Invitations (Awaiting Acceptance) -->
+                  @if (worldStore.activeWorldPendingInvites().length > 0) {
+                    <div class="border-[1.5px] border-[#18181B] bg-[#FAF8F5] overflow-hidden">
+                      <div class="bg-[#EAE4DC] border-b border-[#18181B] px-4 py-2.5 font-display text-xs flex items-center justify-between text-[#18181B]">
+                        <span class="flex items-center gap-2">
+                          <app-icon name="bell" [size]="13" />
+                          <span>PENDING INVITATIONS (AWAITING ACCEPTANCE)</span>
+                        </span>
+                        <span class="px-1.5 py-0.2 bg-[#18181B] text-[#FAF8F5] font-mono text-[11px]">
+                          {{ worldStore.activeWorldPendingInvites().length }}
+                        </span>
+                      </div>
+
+                      <div class="divide-y divide-[#D6D0C4] text-xs">
+                        @for (inv of worldStore.activeWorldPendingInvites(); track inv.id) {
+                          @if (inv.invited_user; as invitedUser) {
+                            <div class="p-3.5 flex flex-wrap items-center justify-between gap-3 bg-white">
+                              <a
+                                [routerLink]="['/users', invitedUser.username]"
+                                class="flex items-center gap-3 min-w-0 group"
+                              >
+                                <div class="w-8 h-8 border border-[#18181B] bg-[#EAE4DC] text-[#18181B] font-display text-xs flex items-center justify-center shrink-0 overflow-hidden">
+                                  @if (invitedUser.avatar_url) {
+                                    <img [src]="invitedUser.avatar_url" alt="" class="w-full h-full object-cover" />
+                                  } @else {
+                                    {{ (invitedUser.display_name || invitedUser.username).slice(0, 1).toUpperCase() }}
+                                  }
+                                </div>
+                                <div class="min-w-0 truncate">
+                                  <div class="flex items-center gap-2">
+                                    <span class="font-bold text-[#18181B] group-hover:text-[#1E40AF] group-hover:underline truncate">
+                                      {{ invitedUser.display_name || invitedUser.username }}
+                                    </span>
+                                    <span class="px-1.5 py-0.2 bg-[#FEF3C7] border border-[#18181B] text-[#18181B] font-mono text-[10px] font-bold uppercase">
+                                      Invited
+                                    </span>
+                                  </div>
+                                  <span class="font-mono font-bold text-[#1E40AF] text-[11px] block truncate">
+                                    &#64;{{ invitedUser.username }}
+                                  </span>
+                                </div>
+                              </a>
+
+                              <div class="flex flex-wrap items-center gap-2.5">
+                                <!-- Segmented Role Switcher for Pending Invite -->
+                                <div class="inline-flex border border-[#18181B] bg-[#EAE4DC]">
+                                  <button
+                                    type="button"
+                                    (click)="onUpdatePendingInviteRole(inv.id, 'member')"
+                                    [class]="
+                                      inv.role === 'member'
+                                        ? 'px-2.5 py-1 text-[11px] font-bold bg-[#18181B] text-[#FAF8F5] cursor-pointer'
+                                        : 'px-2.5 py-1 text-[11px] font-bold text-[#18181B] hover:bg-white cursor-pointer'
+                                    "
+                                  >
+                                    Member
+                                  </button>
+                                  <button
+                                    type="button"
+                                    (click)="onUpdatePendingInviteRole(inv.id, 'trusted')"
+                                    [class]="
+                                      inv.role === 'trusted'
+                                        ? 'px-2.5 py-1 text-[11px] font-bold bg-[#DC2626] text-white cursor-pointer inline-flex items-center gap-1'
+                                        : 'px-2.5 py-1 text-[11px] font-bold text-[#DC2626] hover:bg-[#FEF2F2] cursor-pointer inline-flex items-center gap-1'
+                                    "
+                                  >
+                                    <app-icon name="lock" [size]="10" />
+                                    <span>Trusted Player</span>
+                                  </button>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  (click)="onCancelWorldInvite(inv.id)"
+                                  class="px-2.5 py-1 bg-white text-[#52525B] hover:bg-[#DC2626] hover:text-white border border-[#18181B] text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                                  title="Cancel pending invitation"
+                                >
+                                  <app-icon name="x" [size]="12" />
+                                  <span>Cancel Invite</span>
+                                </button>
+                              </div>
+                            </div>
+                          }
+                        }
+                      </div>
+                    </div>
+                  }
 
                   <!-- Active World Members Directory & Role Controls -->
                   <div class="border-[1.5px] border-[#18181B] bg-white overflow-hidden">
@@ -1602,7 +1723,7 @@
                         </span>
                       </div>
 
-                      <!-- Member Rows with Role Switcher & Remove -->
+                      <!-- Member Rows with Role Switcher & Remove Confirmation -->
                       @for (member of worldStore.activeWorldMembers(); track member.id) {
                         <div class="p-4 flex flex-wrap items-center justify-between gap-3">
                           <a
@@ -1664,23 +1785,47 @@
                               </button>
                             </div>
 
-                            <!-- Remove Member Button -->
-                            <button
-                              type="button"
-                              (click)="onRemoveMember(member.id)"
-                              class="px-2.5 py-1 bg-white text-[#52525B] hover:bg-[#DC2626] hover:text-white border border-[#18181B] text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
-                              [attr.title]="'Remove @' + member.username + ' from world'"
-                            >
-                              <app-icon name="x" [size]="12" />
-                              <span>Remove</span>
-                            </button>
+                            <!-- Remove Member Button with Inline Confirmation -->
+                            @if (confirmingRemoveMemberId() !== member.id) {
+                              <button
+                                type="button"
+                                (click)="confirmingRemoveMemberId.set(member.id)"
+                                class="px-2.5 py-1 bg-white text-[#52525B] hover:bg-[#DC2626] hover:text-white border border-[#18181B] text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                                [attr.title]="'Remove @' + member.username + ' from world'"
+                              >
+                                <app-icon name="x" [size]="12" />
+                                <span>Remove</span>
+                              </button>
+                            } @else {
+                              <div class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#FEF2F2] border border-[#DC2626]">
+                                <span class="text-[11px] font-bold text-[#DC2626]">
+                                  Remove &#64;{{ member.username }}?
+                                </span>
+                                <button
+                                  type="button"
+                                  (click)="onConfirmRemoveMember(member.id)"
+                                  [disabled]="removingMemberId() === member.id"
+                                  class="px-2 py-0.5 bg-[#DC2626] text-white border border-[#18181B] text-[11px] font-bold hover:opacity-90 cursor-pointer disabled:opacity-50"
+                                >
+                                  {{ removingMemberId() === member.id ? 'Removing...' : 'Yes, Remove' }}
+                                </button>
+                                <button
+                                  type="button"
+                                  (click)="confirmingRemoveMemberId.set(null)"
+                                  [disabled]="removingMemberId() === member.id"
+                                  class="px-2 py-0.5 bg-white text-[#18181B] border border-[#18181B] text-[11px] font-bold hover:bg-[#EAE4DC] cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            }
                           </div>
                         </div>
                       } @empty {
                         <div class="p-6 text-center text-[#52525B] space-y-1">
-                          <div class="font-bold text-[#18181B]">No members added yet.</div>
+                          <div class="font-bold text-[#18181B]">No members in {{ world.name }} yet.</div>
                           <p class="text-xs">
-                            Copy the Shareable Invite Link above or search by <code class="font-mono">&#64;username</code> to invite players to {{ world.name }}.
+                            Copy the Shareable Invite Link above or invite a player by <code class="font-mono">&#64;username</code>.
                           </p>
                         </div>
                       }
@@ -1782,7 +1927,43 @@
                     }
                   </div>
 
-                  @if (worldStore.pagesByCategory().length > 0) {
+                  @if (worldStore.isLoadingSidebar()) {
+                    <!-- Skeleton state while pages & category summaries are still loading -->
+                    <div class="space-y-4 animate-pulse py-1">
+                      <div class="space-y-2">
+                        <div class="h-3.5 w-32 bg-[#EAE4DC]"></div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          @for (i of [1, 2, 3, 4]; track i) {
+                            <div class="p-3 bg-white border border-[#D6D0C4] flex items-center justify-between gap-2">
+                              <div class="space-y-1.5 flex-1">
+                                <div class="h-3.5 w-3/5 bg-[#EAE4DC]"></div>
+                                <div class="h-2.5 w-2/5 bg-[#EAE4DC]/70"></div>
+                              </div>
+                              <div class="h-4 w-16 bg-[#EAE4DC]"></div>
+                            </div>
+                          }
+                        </div>
+                      </div>
+
+                      <div class="space-y-2 pt-2">
+                        <div class="h-3.5 w-36 bg-[#EAE4DC]"></div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          @for (i of [1, 2]; track i) {
+                            <div class="p-4 border-[1.5px] border-[#D6D0C4] bg-white space-y-2.5">
+                              <div class="flex items-center justify-between border-b border-[#D6D0C4] pb-1.5">
+                                <div class="h-3.5 w-24 bg-[#EAE4DC]"></div>
+                                <div class="h-3.5 w-6 bg-[#EAE4DC]"></div>
+                              </div>
+                              <div class="space-y-1.5 pt-1">
+                                <div class="h-3 w-4/5 bg-[#EAE4DC]/80"></div>
+                                <div class="h-3 w-3/5 bg-[#EAE4DC]/80"></div>
+                              </div>
+                            </div>
+                          }
+                        </div>
+                      </div>
+                    </div>
+                  } @else if (worldStore.pagesByCategory().length > 0) {
                     @if (overviewRecentPages().length > 0) {
                       <div class="space-y-2">
                         <div class="flex items-center gap-1.5 text-xs font-bold text-[#52525B] uppercase tracking-wider">
@@ -1965,13 +2146,13 @@
                     <div class="p-3 flex items-center justify-between">
                       <span class="font-bold text-[#52525B]">Total Pages</span>
                       <span class="font-mono font-bold text-[#18181B]">
-                        {{ worldStore.totalWorldPageCount() }}
+                        {{ worldStore.isLoadingSidebar() ? '...' : worldStore.totalWorldPageCount() }}
                       </span>
                     </div>
                     <div class="p-3 flex items-center justify-between">
                       <span class="font-bold text-[#52525B]">Active Categories</span>
                       <span class="font-mono font-bold text-[#18181B]">
-                        {{ worldStore.pagesByCategory().length }}
+                        {{ worldStore.isLoadingSidebar() ? '...' : worldStore.pagesByCategory().length }}
                       </span>
                     </div>
                   </div>

@@ -7,6 +7,7 @@ import { AlertComponent } from '../../shared/ui/alert';
 import { IconComponent, IconName } from '../../shared/ui/icon';
 import { UserMenuComponent } from '../../shared/ui/user-menu';
 import {
+  DirectWorldInvite,
   FollowingActivityItem,
   slugify,
   WorldRecord,
@@ -97,6 +98,17 @@ export class DashboardComponent implements OnInit {
 
   onDeclinePendingInvite(): void {
     this.worldStore.declinePendingInvite();
+  }
+
+  async onAcceptDirectInvite(invite: DirectWorldInvite): Promise<void> {
+    const result = await this.worldStore.respondToDirectWorldInvite(invite.invite_id, true);
+    if (result) {
+      await this.router.navigate(['/worlds', result.ownerUsername, result.worldSlug]);
+    }
+  }
+
+  async onDeclineDirectInvite(invite: DirectWorldInvite): Promise<void> {
+    await this.worldStore.respondToDirectWorldInvite(invite.invite_id, false);
   }
 
   categoryIcon(category: string): IconName {

@@ -28,7 +28,7 @@
   <!-- Main Workspace Area -->
   <main class="flex-1 max-w-7xl w-full mx-auto p-6 sm:p-10 space-y-8">
     <!-- ======================================================================
-         PENDING WORLD INVITATION NOTIFICATION BANNER
+         PENDING WORLD INVITATION NOTIFICATION BANNER (LINK & DIRECT @USERNAME INVITES)
          ====================================================================== -->
     @if (worldStore.pendingInvitePreview(); as inv) {
       <section class="card-tactile overflow-hidden bg-[#FAF8F5]">
@@ -96,6 +96,101 @@
             <button
               type="button"
               (click)="onDeclinePendingInvite()"
+              [disabled]="worldStore.isProcessingInvite()"
+              class="btn-secondary cursor-pointer"
+            >
+              <app-icon name="x" [size]="14" />
+              <span>Decline</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    }
+
+    @for (directInv of worldStore.incomingWorldInvites(); track directInv.invite_id) {
+      <section class="card-tactile overflow-hidden bg-[#FAF8F5]">
+        <div
+          class="bg-[#18181B] text-[#FAF8F5] px-5 py-2.5 border-b-2 border-[#18181B] flex flex-wrap items-center justify-between gap-2"
+        >
+          <div class="flex items-center gap-2 font-display text-xs uppercase tracking-wider">
+            <span class="w-2 h-2 rounded-full bg-[#F59E0B]"></span>
+            <app-icon name="bell" [size]="13" />
+            <span>World Invitation for &#64;{{ auth.username() }}</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            @if (directInv.role === 'trusted') {
+              <span class="px-2 py-0.5 bg-[#DC2626] text-white font-mono font-bold text-[10px] uppercase inline-flex items-center gap-1">
+                <app-icon name="lock" [size]="9" />
+                <span>TRUSTED PLAYER</span>
+              </span>
+            } @else {
+              <span class="px-2 py-0.5 bg-[#EAE4DC] text-[#18181B] font-mono font-bold text-[10px] uppercase">
+                MEMBER
+              </span>
+            }
+            <span class="px-2 py-0.5 bg-[#F59E0B] text-[#18181B] font-mono font-bold text-[10px] uppercase">
+              {{ directInv.system }}
+            </span>
+          </div>
+        </div>
+
+        <div class="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5 bg-[#FEF3C7]/35">
+          <div class="flex items-start gap-3.5 min-w-0">
+            <div
+              class="w-10 h-10 border-2 border-[#18181B] bg-[#F59E0B] text-[#18181B] font-display text-sm flex items-center justify-center shrink-0 overflow-hidden mt-0.5"
+            >
+              @if (directInv.owner_avatar_url) {
+                <img [src]="directInv.owner_avatar_url" alt="" class="w-full h-full object-cover" />
+              } @else {
+                {{ (directInv.owner_display_name || directInv.owner_username).slice(0, 1).toUpperCase() }}
+              }
+            </div>
+            <div class="space-y-1 min-w-0">
+              <div class="text-xs text-[#52525B]">
+                <a
+                  [routerLink]="['/users', directInv.owner_username]"
+                  class="hover:underline"
+                >
+                  <span class="font-bold text-[#18181B]">{{ directInv.owner_display_name }}</span>
+                  <span class="font-mono font-bold text-[#1E40AF] ml-1">
+                    &#64;{{ directInv.owner_username }}
+                  </span>
+                </a>
+                invited you to join as a
+                <strong>{{ directInv.role === 'trusted' ? 'Trusted Player' : 'Member' }}</strong>:
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-display text-xl text-[#18181B]">{{ directInv.world_name }}</span>
+                <span
+                  class="px-1.5 py-0.5 bg-white border border-[#18181B] text-[10px] font-mono font-bold text-[#18181B] inline-flex items-center gap-1"
+                >
+                  <app-icon [name]="directInv.is_public ? 'globe' : 'lock'" [size]="10" />
+                  <span>{{ directInv.is_public ? 'Public Wiki' : 'Private' }}</span>
+                </span>
+              </div>
+              @if (directInv.tagline) {
+                <p class="font-wysiwyg text-xs text-[#52525B] line-clamp-2">
+                  {{ directInv.tagline }}
+                </p>
+              }
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              (click)="onAcceptDirectInvite(directInv)"
+              [disabled]="worldStore.isProcessingInvite()"
+              class="btn-primary cursor-pointer"
+            >
+              <app-icon name="check" [size]="14" />
+              <span>
+                {{ worldStore.isProcessingInvite() ? 'Joining...' : 'Accept & Join World' }}
+              </span>
+            </button>
+            <button
+              type="button"
+              (click)="onDeclineDirectInvite(directInv)"
               [disabled]="worldStore.isProcessingInvite()"
               class="btn-secondary cursor-pointer"
             >

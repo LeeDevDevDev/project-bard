@@ -44,6 +44,8 @@ export class WorldDetailComponent implements OnInit {
   readonly memberHighlightIndex = signal(0);
   readonly newMemberRole = signal<'member' | 'trusted'>('member');
   readonly updatingMemberRoleId = signal<string | null>(null);
+  readonly confirmingRemoveMemberId = signal<string | null>(null);
+  readonly removingMemberId = signal<string | null>(null);
 
   // Active reading tab on a Wiki Page ('public' = Public Wiki, 'secret' = Secret Notes)
   readonly activeLayerTab = signal<'public' | 'secret'>('public');
@@ -244,8 +246,13 @@ export class WorldDetailComponent implements OnInit {
     const results = await this.auth.searchProfiles(clean);
     const ownerId = this.worldStore.activeWorld()?.owner_id;
     const existingIds = new Set(this.worldStore.activeWorldMembers().map((m) => m.id));
+    const pendingInviteIds = new Set(
+      this.worldStore.activeWorldPendingInvites().map((inv) => inv.invited_user_id)
+    );
 
-    const filtered = results.filter((u) => u.id !== ownerId && !existingIds.has(u.id));
+    const filtered = results.filter(
+      (u) => u.id !== ownerId && !existingIds.has(u.id) && !pendingInviteIds.has(u.id)
+    );
     this.memberSearchResults.set(filtered);
     this.isSearchingMembers.set(false);
   }
@@ -299,8 +306,24 @@ export class WorldDetailComponent implements OnInit {
     this.updatingMemberRoleId.set(null);
   }
 
-  async onRemoveMember(memberId: string): Promise<void> {
+  async onUpdatePendingInviteRole(inviteId: string, role: 'member' | 'trusted'): Promise<void> {
+    await this.worldStore.updatePendingInviteRole(inviteId, role);
+  }
+
+  async onCancelWorldInvite(inviteId: string): Promise<void> {
+    await this.worldStore.cancelWorldInvite(inviteId);
+  }
+
+  async onConfirmRemoveMember(memberId: string): Promise<void> {
+    if (this.removingMemberId()) return;
+    this.removingMemberId.set(memberId);
     await this.worldStore.removeWorldMember(memberId);
+    this.removingMemberId.set(null);
+    this.confirmingRemoveMemberId.set(null);
+  }
+
+  async onRemoveMember(memberId: string): Promise<void> {
+    await this.onConfirmRemoveMember(memberId);
   }
 
   readonly isResettingInviteLink = signal(false);
