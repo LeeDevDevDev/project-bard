@@ -13,6 +13,7 @@ export interface WorldRecord {
   system: string;
   overview: string;
   is_public: boolean;
+  allow_member_page_creation?: boolean;
   member_ids?: string[];
   trusted_member_ids?: string[];
   invite_token?: string;
@@ -87,6 +88,8 @@ export interface WorldPageRecord {
   infobox?: InfoboxSection[];
   is_private: boolean;
   trusted_user_ids: string[];
+  editor_user_ids: string[];
+  allow_all_members_edit: boolean;
   created_at: string;
   updated_at: string;
   hasLoadedBody?: boolean;
@@ -298,10 +301,61 @@ export class WorldStore extends SignalStore<WorldState> {
     return trustedIds.includes(memberId);
   }
 
+  /**
+   * Whether the currently signed-in user can create new pages in the active World:
+   * True for the World Owner, or for World Members when `allow_member_page_creation` is enabled.
+   */
+  readonly canCreatePagesInActiveWorld = computed<boolean>(() => {
+    if (this.isActiveWorldOwner()) return true;
+    if (
+      this.isActiveWorldMember() &&
+      Boolean(this.activeWorld()?.allow_member_page_creation)
+    ) {
+      return true;
+    }
+    return false;
+  });
+
   readonly activePage = computed<WorldPageRecord | null>(() => {
     const pageId = this.activePageId();
     if (!pageId) return null;
     return this.activeWorldPages().find((p) => p.id === pageId) ?? null;
+  });
+
+  /**
+   * Checks whether the current user can edit a given page's Public Wiki & Infobox.
+   * - World Owner: can edit all pages (including Secret Notes, Privacy & Permissions).
+   * - World Member: can edit if `allow_all_members_edit` is true on the page,
+   *   or their UUID is in `page.editor_user_ids`, or they created the page (`page.creator_id`).
+   */
+  canEditPage(page: WorldPageRecord | null | undefined): boolean {
+    if (!page) return false;
+    if (this.isActiveWorldOwner()) return true;
+    const userId = this.auth.user()?.id;
+    if (!userId || !this.isActiveWorldMember()) return false;
+    return (
+      Boolean(page.allow_all_members_edit) ||
+      (page.editor_user_ids ?? []).includes(userId) ||
+      page.creator_id === userId
+    );
+  }
+
+  readonly canEditActivePage = computed<boolean>(() => {
+    return this.canEditPage(this.activePage());
+  });
+
+  /**
+   * Resolves the UserProfiles of World Members explicitly granted edit permission on the active page.
+   */
+  readonly activePageEditors = computed<UserProfile[]>(() => {
+    const page = this.activePage();
+    const world = this.activeWorld();
+    if (!page || !world) return [];
+    const editorIdSet = new Set<string>(page.editor_user_ids ?? []);
+    if (page.creator_id && page.creator_id !== world.owner_id) {
+      editorIdSet.add(page.creator_id);
+    }
+    return this.activeWorldMembers().filter((m) => editorIdSet.has(m.id));
   });
 
   readonly activePageSecretContent = computed<string>(() => {
@@ -395,6 +449,8 @@ export class WorldStore extends SignalStore<WorldState> {
       infobox: p.infobox ?? [],
       is_private: Boolean(p.is_private),
       trusted_user_ids: p.trusted_user_ids ?? [],
+      editor_user_ids: p.editor_user_ids ?? [],
+      allow_all_members_edit: Boolean(p.allow_all_members_edit),
       created_at: p.created_at ?? '',
       updated_at: p.updated_at ?? '',
       hasLoadedBody,
@@ -416,6 +472,12 @@ export class WorldStore extends SignalStore<WorldState> {
           ...inc,
           content: prev.content,
           infobox: prev.infobox,
+          editor_user_ids:
+            inc.editor_user_ids && inc.editor_user_ids.length > 0
+              ? inc.editor_user_ids
+              : prev.editor_user_ids,
+          allow_all_members_edit:
+            inc.allow_all_members_edit || prev.allow_all_members_edit,
           hasLoadedBody: true,
         });
       } else {
@@ -1969,23 +2031,53 @@ export class WorldStore extends SignalStore<WorldState> {
 
   async updateWorldOverview(
     worldId: string,
-    updates: { name: string; tagline: string; system: string; overview: string; is_public: boolean }
+    updates: {
+      name: string;
+      tagline: string;
+      system: string;
+      overview: string;
+      is_public: boolean;
+      allow_member_page_creation?: boolean;
+    }
   ): Promise<boolean> {
     this.patchState({ isLoading: true, error: null }, 'Update World Overview');
 
-    const { data, error } = await this.supabase
+    const basePayload = {
+      name: updates.name.trim(),
+      tagline: updates.tagline.trim(),
+      system: updates.system.trim(),
+      overview: updates.overview.trim(),
+      is_public: updates.is_public,
+      updated_at: new Date().toISOString(),
+    };
+
+    const payloadWithMemberCreation =
+      updates.allow_member_page_creation !== undefined
+        ? { ...basePayload, allow_member_page_creation: updates.allow_member_page_creation }
+        : basePayload;
+
+    let { data, error } = await this.supabase
       .from('worlds')
-      .update({
-        name: updates.name.trim(),
-        tagline: updates.tagline.trim(),
-        system: updates.system.trim(),
-        overview: updates.overview.trim(),
-        is_public: updates.is_public,
-        updated_at: new Date().toISOString(),
-      })
+      .update(payloadWithMemberCreation)
       .eq('id', worldId)
       .select('*, owner:profiles!worlds_owner_id_fkey(username, display_name, avatar_url)')
       .single();
+
+    if (error && error.message.includes('allow_member_page_creation')) {
+      const retry = await this.supabase
+        .from('worlds')
+        .update(basePayload)
+        .eq('id', worldId)
+        .select('*, owner:profiles!worlds_owner_id_fkey(username, display_name, avatar_url)')
+        .single();
+      data = retry.data
+        ? {
+            ...retry.data,
+            allow_member_page_creation: Boolean(updates.allow_member_page_creation),
+          }
+        : null;
+      error = retry.error;
+    }
 
     if (error || !data) {
       const msg = error?.message ?? 'Could not save world changes.';
@@ -1995,7 +2087,7 @@ export class WorldStore extends SignalStore<WorldState> {
     }
 
     this.patchState({ activeWorld: data as WorldRecord, isLoading: false }, 'World Updated');
-    this.toast.info('World overview updated.');
+    this.toast.info('World settings saved.');
     return true;
   }
 
@@ -2206,21 +2298,56 @@ export class WorldStore extends SignalStore<WorldState> {
   private async syncMemberTrustedClearance(
     worldId: string,
     memberId: string,
-    grantClearance: boolean
+    grantClearance: boolean,
+    alsoRemovePageEditorAccess = false
   ): Promise<void> {
-    const pagesRes = await this.supabase
+    const primaryPagesRes = await this.supabase
       .from('world_pages')
-      .select('id, trusted_user_ids')
+      .select('id, trusted_user_ids, editor_user_ids')
       .eq('world_id', worldId);
-    for (const page of pagesRes.data ?? []) {
-      const current = (page.trusted_user_ids ?? []) as string[];
-      const updatedIds = grantClearance
-        ? Array.from(new Set([...current, memberId]))
-        : current.filter((id) => id !== memberId);
-      await this.supabase
+
+    let rawPages: {
+      id: string;
+      trusted_user_ids?: string[];
+      editor_user_ids?: string[];
+    }[] = (primaryPagesRes.data ?? []) as {
+      id: string;
+      trusted_user_ids?: string[];
+      editor_user_ids?: string[];
+    }[];
+
+    if (primaryPagesRes.error && primaryPagesRes.error.message.includes('editor_user_ids')) {
+      const fallbackPagesRes = await this.supabase
         .from('world_pages')
-        .update({ trusted_user_ids: updatedIds })
-        .eq('id', page.id);
+        .select('id, trusted_user_ids')
+        .eq('world_id', worldId);
+      rawPages = (fallbackPagesRes.data ?? []) as {
+        id: string;
+        trusted_user_ids?: string[];
+      }[];
+    }
+
+    for (const page of rawPages) {
+      const currentTrusted = page.trusted_user_ids ?? [];
+      const updatedTrustedIds = grantClearance
+        ? Array.from(new Set([...currentTrusted, memberId]))
+        : currentTrusted.filter((id) => id !== memberId);
+
+      if (alsoRemovePageEditorAccess && Array.isArray(page.editor_user_ids)) {
+        const updatedEditorIds = page.editor_user_ids.filter((id) => id !== memberId);
+        await this.supabase
+          .from('world_pages')
+          .update({
+            trusted_user_ids: updatedTrustedIds,
+            editor_user_ids: updatedEditorIds,
+          })
+          .eq('id', page.id);
+      } else {
+        await this.supabase
+          .from('world_pages')
+          .update({ trusted_user_ids: updatedTrustedIds })
+          .eq('id', page.id);
+      }
     }
 
     const secretsRes = await this.supabase
@@ -2261,6 +2388,7 @@ export class WorldStore extends SignalStore<WorldState> {
         activeWorldPages: s.activeWorldPages.map((p) => ({
           ...p,
           trusted_user_ids: (p.trusted_user_ids ?? []).filter((id) => id !== memberId),
+          editor_user_ids: (p.editor_user_ids ?? []).filter((id) => id !== memberId),
         })),
       }),
       `Remove World Member (${memberId})`
@@ -2281,7 +2409,7 @@ export class WorldStore extends SignalStore<WorldState> {
         .eq('id', active.id);
     }
 
-    await this.syncMemberTrustedClearance(active.id, memberId, false);
+    await this.syncMemberTrustedClearance(active.id, memberId, false, true);
 
     if (removed) {
       this.toast.info(`Removed @${removed.username} from ${active.name}.`);
@@ -2336,6 +2464,8 @@ export class WorldStore extends SignalStore<WorldState> {
     content: string;
     infobox?: InfoboxSection[];
     is_private: boolean;
+    editor_user_ids?: string[];
+    allow_all_members_edit?: boolean;
     secretHeading?: string;
     secretContent?: string;
   }): Promise<WorldPageRecord | null> {
@@ -2352,10 +2482,15 @@ export class WorldStore extends SignalStore<WorldState> {
 
     this.patchState({ isLoading: true, error: null }, 'Create World Page');
 
+    const isOwner = this.isActiveWorldOwner();
     const trustedMemberIds = this.activeWorld()?.trusted_member_ids ?? [];
     const effectiveIsPrivate = Boolean(
-      input.is_private || this.isRichTextEmpty(input.content)
+      (isOwner && input.is_private) || this.isRichTextEmpty(input.content)
     );
+    const effectiveEditorIds = isOwner
+      ? Array.from(new Set(input.editor_user_ids ?? []))
+      : [userId];
+    const effectiveAllowAllEdit = isOwner ? Boolean(input.allow_all_members_edit) : false;
 
     const basePayload = {
       world_id: input.worldId,
@@ -2369,11 +2504,38 @@ export class WorldStore extends SignalStore<WorldState> {
       trusted_user_ids: trustedMemberIds,
     };
 
+    const fullPayload = {
+      ...basePayload,
+      infobox: input.infobox ?? [],
+      editor_user_ids: effectiveEditorIds,
+      allow_all_members_edit: effectiveAllowAllEdit,
+    };
+
     let { data, error } = await this.supabase
       .from('world_pages')
-      .insert({ ...basePayload, infobox: input.infobox ?? [] })
+      .insert(fullPayload)
       .select('*')
       .single();
+
+    if (
+      error &&
+      (error.message.includes('editor_user_ids') ||
+        error.message.includes('allow_all_members_edit'))
+    ) {
+      const retry = await this.supabase
+        .from('world_pages')
+        .insert({ ...basePayload, infobox: input.infobox ?? [] })
+        .select('*')
+        .single();
+      data = retry.data
+        ? {
+            ...retry.data,
+            editor_user_ids: effectiveEditorIds,
+            allow_all_members_edit: effectiveAllowAllEdit,
+          }
+        : null;
+      error = retry.error;
+    }
 
     if (error && error.message.includes('infobox')) {
       const retry = await this.supabase
@@ -2381,7 +2543,14 @@ export class WorldStore extends SignalStore<WorldState> {
         .insert(basePayload)
         .select('*')
         .single();
-      data = retry.data ? { ...retry.data, infobox: input.infobox ?? [] } : null;
+      data = retry.data
+        ? {
+            ...retry.data,
+            infobox: input.infobox ?? [],
+            editor_user_ids: effectiveEditorIds,
+            allow_all_members_edit: effectiveAllowAllEdit,
+          }
+        : null;
       error = retry.error;
     }
 
@@ -2395,7 +2564,7 @@ export class WorldStore extends SignalStore<WorldState> {
     const createdPage = this.mapRawPage(data as WorldPageRecord, true);
     const secrets: PageSecretBlock[] = [];
 
-    if (!this.isRichTextEmpty(input.secretContent)) {
+    if (isOwner && !this.isRichTextEmpty(input.secretContent)) {
       const { data: secretRow } = await this.supabase
         .from('world_page_secrets')
         .insert({
@@ -2461,6 +2630,8 @@ export class WorldStore extends SignalStore<WorldState> {
       content: string;
       infobox?: InfoboxSection[];
       is_private: boolean;
+      editor_user_ids?: string[];
+      allow_all_members_edit?: boolean;
       secretContent?: string;
     }
   ): Promise<boolean> {
@@ -2474,27 +2645,63 @@ export class WorldStore extends SignalStore<WorldState> {
 
     this.patchState({ isLoading: true, error: null }, 'Update World Page');
 
+    const isOwner = this.isActiveWorldOwner();
     const trustedMemberIds = this.activeWorld()?.trusted_member_ids ?? [];
-    const effectiveIsPrivate = Boolean(
-      updates.is_private || this.isRichTextEmpty(updates.content)
-    );
+    const effectiveIsPrivate = isOwner
+      ? Boolean(updates.is_private || this.isRichTextEmpty(updates.content))
+      : Boolean(oldPage?.is_private || this.isRichTextEmpty(updates.content));
 
-    const baseUpdates = {
+    const baseUpdates: Record<string, unknown> = {
       title: updates.title.trim(),
       subtitle: updates.subtitle.trim(),
       category: newCategory,
       tags: updates.tags,
       content: updates.content.trim(),
-      is_private: effectiveIsPrivate,
       updated_at: new Date().toISOString(),
     };
 
+    if (isOwner) {
+      baseUpdates['is_private'] = effectiveIsPrivate;
+    }
+
+    const permissionUpdates: Record<string, unknown> = {};
+    if (isOwner && updates.editor_user_ids !== undefined) {
+      permissionUpdates['editor_user_ids'] = Array.from(new Set(updates.editor_user_ids));
+    }
+    if (isOwner && updates.allow_all_members_edit !== undefined) {
+      permissionUpdates['allow_all_members_edit'] = Boolean(updates.allow_all_members_edit);
+    }
+
     let { data, error } = await this.supabase
       .from('world_pages')
-      .update({ ...baseUpdates, infobox: updates.infobox ?? [] })
+      .update({
+        ...baseUpdates,
+        ...permissionUpdates,
+        infobox: updates.infobox ?? [],
+      })
       .eq('id', pageId)
       .select('*')
       .single();
+
+    if (
+      error &&
+      (error.message.includes('editor_user_ids') ||
+        error.message.includes('allow_all_members_edit'))
+    ) {
+      const retry = await this.supabase
+        .from('world_pages')
+        .update({ ...baseUpdates, infobox: updates.infobox ?? [] })
+        .eq('id', pageId)
+        .select('*')
+        .single();
+      data = retry.data
+        ? {
+            ...retry.data,
+            ...permissionUpdates,
+          }
+        : null;
+      error = retry.error;
+    }
 
     if (error && error.message.includes('infobox')) {
       const retry = await this.supabase
@@ -2503,7 +2710,13 @@ export class WorldStore extends SignalStore<WorldState> {
         .eq('id', pageId)
         .select('*')
         .single();
-      data = retry.data ? { ...retry.data, infobox: updates.infobox ?? [] } : null;
+      data = retry.data
+        ? {
+            ...retry.data,
+            infobox: updates.infobox ?? [],
+            ...permissionUpdates,
+          }
+        : null;
       error = retry.error;
     }
 
@@ -2515,7 +2728,7 @@ export class WorldStore extends SignalStore<WorldState> {
     }
 
     let nextSecrets = [...this.activePageSecrets()];
-    if (updates.secretContent !== undefined) {
+    if (isOwner && updates.secretContent !== undefined) {
       const cleanSecret = updates.secretContent.trim();
       const existingSecret = nextSecrets[0];
 
@@ -2604,6 +2817,107 @@ export class WorldStore extends SignalStore<WorldState> {
       'Page Updated'
     );
     this.toast.info(`Saved changes to "${updated.title}".`);
+    return true;
+  }
+
+  /**
+   * World Owner action: Updates a page's per-page edit permissions (`allow_all_members_edit` and `editor_user_ids`)
+   * directly from the Page View or Composer.
+   */
+  async updatePagePermissions(
+    pageId: string,
+    permissions: {
+      allow_all_members_edit: boolean;
+      editor_user_ids: string[];
+    }
+  ): Promise<boolean> {
+    if (!this.isActiveWorldOwner()) return false;
+    const cleanEditorIds = Array.from(new Set(permissions.editor_user_ids ?? []));
+    const allowAll = Boolean(permissions.allow_all_members_edit);
+
+    this.patchState(
+      (s) => ({
+        activeWorldPages: s.activeWorldPages.map((p) =>
+          p.id === pageId
+            ? {
+                ...p,
+                allow_all_members_edit: allowAll,
+                editor_user_ids: cleanEditorIds,
+              }
+            : p
+        ),
+      }),
+      `Update Page Permissions (${pageId})`
+    );
+
+    const { error } = await this.supabase
+      .from('world_pages')
+      .update({
+        allow_all_members_edit: allowAll,
+        editor_user_ids: cleanEditorIds,
+      })
+      .eq('id', pageId);
+
+    if (error) {
+      this.toast.error(
+        error.message.includes('editor_user_ids') ||
+          error.message.includes('allow_all_members_edit')
+          ? 'Could not save page permissions yet. Please re-run the latest SQL migration in Supabase.'
+          : error.message
+      );
+      return false;
+    }
+
+    this.toast.info('Page edit permissions updated.');
+    return true;
+  }
+
+  /**
+   * World Owner action: Deletes a page from the active World.
+   */
+  async deletePage(pageId: string): Promise<boolean> {
+    if (!this.isActiveWorldOwner()) return false;
+    const target = this.activeWorldPages().find((p) => p.id === pageId);
+    if (!target) return false;
+
+    this.patchState({ isLoading: true, error: null }, `Delete Page (${target.title})`);
+
+    const { error } = await this.supabase.from('world_pages').delete().eq('id', pageId);
+    if (error) {
+      this.patchState({ isLoading: false, error: error.message }, 'Delete Page Failed');
+      this.toast.error(error.message);
+      return false;
+    }
+
+    const catKey = (target.category || 'Uncategorized').trim();
+
+    this.patchState(
+      (s) => {
+        const nextSummaries = s.categorySummaries
+          .map((c) => (c.category === catKey ? { ...c, count: Math.max(0, c.count - 1) } : c))
+          .filter((c) => c.count > 0);
+
+        const nextCategoryState = { ...s.categoryPagesState };
+        if (nextCategoryState[catKey]) {
+          nextCategoryState[catKey] = {
+            ...nextCategoryState[catKey],
+            pages: nextCategoryState[catKey].pages.filter((p) => p.id !== pageId),
+          };
+        }
+
+        return {
+          activeWorldPages: s.activeWorldPages.filter((p) => p.id !== pageId),
+          categorySummaries: nextSummaries,
+          categoryPagesState: nextCategoryState,
+          activePageId: s.activePageId === pageId ? null : s.activePageId,
+          activePageSecrets: s.activePageId === pageId ? [] : s.activePageSecrets,
+          isLoading: false,
+        };
+      },
+      `Page Deleted (${target.title})`
+    );
+
+    this.toast.info(`Deleted "${target.title}".`);
     return true;
   }
 

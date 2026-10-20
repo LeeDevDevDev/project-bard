@@ -61,10 +61,12 @@ export class WorldDetailComponent implements OnInit {
   readonly editSystem = signal('');
   readonly editOverview = signal('');
   readonly editIsPublic = signal(true);
+  readonly editAllowMemberPageCreation = signal(false);
 
   // Page Composer State (Used for both Creating and Editing a Wiki Page / Note)
   readonly isComposingPage = signal(false);
   readonly editingPageId = signal<string | null>(null);
+  readonly composerSectionTab = signal<'content' | 'classification' | 'infobox' | 'permissions'>('content');
   readonly composerLayerTab = signal<'public' | 'secret'>('public');
   readonly pageTitle = signal('');
   readonly pageSubtitle = signal('');
@@ -81,6 +83,78 @@ export class WorldDetailComponent implements OnInit {
   readonly infoboxLinkSearchQuery = signal('');
   readonly focusedInfoboxField = signal<{ secIdx: number; fieldIdx: number } | null>(null);
   readonly pageIsPrivate = signal(false);
+  readonly pageAllowAllMembersEdit = signal(false);
+  readonly pageEditorUserIds = signal<string[]>([]);
+  readonly pageEditorSearchQuery = signal('');
+  readonly pageEditorRoleFilter = signal<'all' | 'trusted' | 'member'>('all');
+  readonly pageEditorHighlightIndex = signal(0);
+  readonly isConfirmingDeletePage = signal(false);
+  readonly isDeletingPage = signal(false);
+
+  // Quick Page Permissions Panel State (in Page View for World Owner)
+  readonly isManagingPagePermissions = signal(false);
+  readonly quickAllowAllMembersEdit = signal(false);
+  readonly quickEditorUserIds = signal<string[]>([]);
+  readonly quickEditorSearchQuery = signal('');
+  readonly quickEditorRoleFilter = signal<'all' | 'trusted' | 'member'>('all');
+  readonly quickEditorHighlightIndex = signal(0);
+  readonly isSavingPagePermissions = signal(false);
+
+  /**
+   * Currently assigned member editors in the Page Composer.
+   */
+  readonly assignedComposerEditors = computed<UserProfile[]>(() => {
+    const selectedIds = new Set(this.pageEditorUserIds());
+    return this.worldStore.activeWorldMembers().filter((m) => selectedIds.has(m.id));
+  });
+
+  /**
+   * Filtered World Members for the Page Composer's searchable editor picker.
+   */
+  readonly filteredComposerMembers = computed<UserProfile[]>(() => {
+    const query = this.pageEditorSearchQuery().trim().toLowerCase().replace(/^@/, '');
+    const roleFilter = this.pageEditorRoleFilter();
+
+    return this.worldStore.activeWorldMembers().filter((member) => {
+      const isTrusted = this.worldStore.isTrustedMember(member.id);
+      if (roleFilter === 'trusted' && !isTrusted) return false;
+      if (roleFilter === 'member' && isTrusted) return false;
+
+      if (!query) return true;
+      return (
+        member.username.toLowerCase().includes(query) ||
+        (member.display_name ?? '').toLowerCase().includes(query)
+      );
+    });
+  });
+
+  /**
+   * Currently assigned member editors in the Page View Quick Permissions panel.
+   */
+  readonly assignedQuickEditors = computed<UserProfile[]>(() => {
+    const selectedIds = new Set(this.quickEditorUserIds());
+    return this.worldStore.activeWorldMembers().filter((m) => selectedIds.has(m.id));
+  });
+
+  /**
+   * Filtered World Members for the Page View Quick Permissions panel.
+   */
+  readonly filteredQuickMembers = computed<UserProfile[]>(() => {
+    const query = this.quickEditorSearchQuery().trim().toLowerCase().replace(/^@/, '');
+    const roleFilter = this.quickEditorRoleFilter();
+
+    return this.worldStore.activeWorldMembers().filter((member) => {
+      const isTrusted = this.worldStore.isTrustedMember(member.id);
+      if (roleFilter === 'trusted' && !isTrusted) return false;
+      if (roleFilter === 'member' && isTrusted) return false;
+
+      if (!query) return true;
+      return (
+        member.username.toLowerCase().includes(query) ||
+        (member.display_name ?? '').toLowerCase().includes(query)
+      );
+    });
+  });
 
   /**
    * True when the Public Wiki editor content is empty (only Secret Notes exist or nothing written yet).
@@ -444,6 +518,7 @@ export class WorldDetailComponent implements OnInit {
         this.editSystem.set(w.system);
         this.editOverview.set(w.overview);
         this.editIsPublic.set(w.is_public);
+        this.editAllowMemberPageCreation.set(Boolean(w.allow_member_page_creation));
       }
     });
   }
@@ -465,6 +540,7 @@ export class WorldDetailComponent implements OnInit {
 
       this.isComposingPage.set(false);
       this.editingPageId.set(null);
+      this.isManagingPagePermissions.set(false);
       this.activeLayerTab.set('public');
 
       const isDifferentWorld = !this.worldStore.matchesActiveWorld(worldParam, ownerParam);
@@ -526,6 +602,7 @@ export class WorldDetailComponent implements OnInit {
           this.editSystem.set(activeWorld.system);
           this.editOverview.set(activeWorld.overview);
           this.editIsPublic.set(activeWorld.is_public);
+          this.editAllowMemberPageCreation.set(Boolean(activeWorld.allow_member_page_creation));
           this.isEditingWorld.set(true);
 
           if (ownerParam !== canonicalOwner || worldParam !== canonicalWorldSlug) {
@@ -804,9 +881,12 @@ export class WorldDetailComponent implements OnInit {
   }
 
   openNewPageComposer(prefillCategory = 'Campaign', initialTab: 'public' | 'secret' = 'public'): void {
+    const isOwner = this.worldStore.isActiveWorldOwner();
     this.isEditingWorld.set(false);
+    this.isManagingPagePermissions.set(false);
     this.editingPageId.set(null);
-    this.composerLayerTab.set(initialTab);
+    this.composerSectionTab.set('content');
+    this.composerLayerTab.set(isOwner ? initialTab : 'public');
     this.pageTitle.set('');
     this.pageSubtitle.set('');
     this.pageCategory.set(prefillCategory);
@@ -819,13 +899,26 @@ export class WorldDetailComponent implements OnInit {
     this.pageInfobox.set([]);
     this.activeInfoboxLinkPicker.set(null);
     this.pageIsPrivate.set(false);
+    this.pageAllowAllMembersEdit.set(false);
+    this.pageEditorUserIds.set([]);
+    this.pageEditorSearchQuery.set('');
+    this.pageEditorRoleFilter.set('all');
+    this.pageEditorHighlightIndex.set(0);
+    this.isConfirmingDeletePage.set(false);
     this.isComposingPage.set(true);
   }
 
-  openEditPageComposer(page: WorldPageRecord, initialTab: 'public' | 'secret' = this.activeLayerTab()): void {
+  openEditPageComposer(
+    page: WorldPageRecord,
+    initialTab: 'public' | 'secret' = this.activeLayerTab(),
+    initialSection: 'content' | 'classification' | 'infobox' | 'permissions' = 'content'
+  ): void {
+    const isOwner = this.worldStore.isActiveWorldOwner();
     this.isEditingWorld.set(false);
+    this.isManagingPagePermissions.set(false);
     this.editingPageId.set(page.id);
-    this.composerLayerTab.set(initialTab);
+    this.composerSectionTab.set(!isOwner && initialSection === 'permissions' ? 'content' : initialSection);
+    this.composerLayerTab.set(isOwner ? initialTab : 'public');
     this.pageTitle.set(page.title);
     this.pageSubtitle.set(page.subtitle);
     this.pageCategory.set(page.category);
@@ -849,7 +942,143 @@ export class WorldDetailComponent implements OnInit {
     );
     this.activeInfoboxLinkPicker.set(null);
     this.pageIsPrivate.set(page.is_private);
+    this.pageAllowAllMembersEdit.set(Boolean(page.allow_all_members_edit));
+    this.pageEditorUserIds.set([...(page.editor_user_ids ?? [])]);
+    this.pageEditorSearchQuery.set('');
+    this.pageEditorRoleFilter.set('all');
+    this.pageEditorHighlightIndex.set(0);
+    this.isConfirmingDeletePage.set(false);
     this.isComposingPage.set(true);
+  }
+
+  isPageEditorSelected(memberId: string): boolean {
+    return this.pageEditorUserIds().includes(memberId);
+  }
+
+  togglePageEditorMember(memberId: string): void {
+    this.pageEditorUserIds.update((prev) =>
+      prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId]
+    );
+  }
+
+  onPageEditorSearchChange(query: string): void {
+    this.pageEditorSearchQuery.set(query);
+    this.pageEditorHighlightIndex.set(0);
+  }
+
+  onPageEditorSearchKeydown(event: KeyboardEvent): void {
+    const matches = this.filteredComposerMembers();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.pageEditorSearchQuery.set('');
+      return;
+    }
+    if (matches.length === 0) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+      }
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      this.pageEditorHighlightIndex.update((i) => (i + 1) % matches.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      this.pageEditorHighlightIndex.update((i) => (i - 1 + matches.length) % matches.length);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      const idx = Math.min(this.pageEditorHighlightIndex(), matches.length - 1);
+      const chosen = matches[idx];
+      if (chosen) {
+        this.togglePageEditorMember(chosen.id);
+      }
+    }
+  }
+
+  togglePagePermissionsPanel(page: WorldPageRecord): void {
+    const next = !this.isManagingPagePermissions();
+    if (next) {
+      this.quickAllowAllMembersEdit.set(Boolean(page.allow_all_members_edit));
+      this.quickEditorUserIds.set([...(page.editor_user_ids ?? [])]);
+      this.quickEditorSearchQuery.set('');
+      this.quickEditorRoleFilter.set('all');
+      this.quickEditorHighlightIndex.set(0);
+    }
+    this.isManagingPagePermissions.set(next);
+  }
+
+  isQuickEditorSelected(memberId: string): boolean {
+    return this.quickEditorUserIds().includes(memberId);
+  }
+
+  toggleQuickEditorMember(memberId: string): void {
+    this.quickEditorUserIds.update((prev) =>
+      prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId]
+    );
+  }
+
+  onQuickEditorSearchChange(query: string): void {
+    this.quickEditorSearchQuery.set(query);
+    this.quickEditorHighlightIndex.set(0);
+  }
+
+  onQuickEditorSearchKeydown(event: KeyboardEvent): void {
+    const matches = this.filteredQuickMembers();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.quickEditorSearchQuery.set('');
+      return;
+    }
+    if (matches.length === 0) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+      }
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      this.quickEditorHighlightIndex.update((i) => (i + 1) % matches.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      this.quickEditorHighlightIndex.update((i) => (i - 1 + matches.length) % matches.length);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      const idx = Math.min(this.quickEditorHighlightIndex(), matches.length - 1);
+      const chosen = matches[idx];
+      if (chosen) {
+        this.toggleQuickEditorMember(chosen.id);
+      }
+    }
+  }
+
+  async onSaveQuickPagePermissions(pageId: string): Promise<void> {
+    if (this.isSavingPagePermissions()) return;
+    this.isSavingPagePermissions.set(true);
+    const ok = await this.worldStore.updatePagePermissions(pageId, {
+      allow_all_members_edit: this.quickAllowAllMembersEdit(),
+      editor_user_ids: this.quickEditorUserIds(),
+    });
+    this.isSavingPagePermissions.set(false);
+    if (ok) {
+      this.isManagingPagePermissions.set(false);
+    }
+  }
+
+  async onConfirmDeletePage(): Promise<void> {
+    const pageId = this.editingPageId();
+    const w = this.worldStore.activeWorld();
+    if (!pageId || !w || this.isDeletingPage()) return;
+
+    this.isDeletingPage.set(true);
+    const ok = await this.worldStore.deletePage(pageId);
+    this.isDeletingPage.set(false);
+
+    if (ok) {
+      this.isConfirmingDeletePage.set(false);
+      this.isComposingPage.set(false);
+      this.editingPageId.set(null);
+      await this.router.navigate(this.worldStore.worldRouteCommands(w));
+    }
   }
 
   selectCategoryChip(cat: string): void {
@@ -1310,6 +1539,8 @@ export class WorldDetailComponent implements OnInit {
         content: this.pageContent(),
         infobox: cleanedInfobox,
         is_private: this.pageIsPrivate(),
+        editor_user_ids: this.pageEditorUserIds(),
+        allow_all_members_edit: this.pageAllowAllMembersEdit(),
         secretContent: this.pageSecretContent(),
       });
       if (ok) {
@@ -1334,6 +1565,8 @@ export class WorldDetailComponent implements OnInit {
         content: this.pageContent(),
         infobox: cleanedInfobox,
         is_private: this.pageIsPrivate(),
+        editor_user_ids: this.pageEditorUserIds(),
+        allow_all_members_edit: this.pageAllowAllMembersEdit(),
         secretHeading: 'Secret Notes',
         secretContent: this.pageSecretContent(),
       });
@@ -1355,6 +1588,7 @@ export class WorldDetailComponent implements OnInit {
     this.editSystem.set(w.system);
     this.editOverview.set(w.overview);
     this.editIsPublic.set(w.is_public);
+    this.editAllowMemberPageCreation.set(Boolean(w.allow_member_page_creation));
     this.worldSettingsTab.set(tab);
     this.isEditingWorld.set(true);
     void this.router.navigate([...this.worldStore.worldRouteCommands(w), 'settings'], {
@@ -1394,6 +1628,7 @@ export class WorldDetailComponent implements OnInit {
       system: this.editSystem(),
       overview: this.editOverview(),
       is_public: this.editIsPublic(),
+      allow_member_page_creation: this.editAllowMemberPageCreation(),
     });
 
     if (ok) {
@@ -1405,5 +1640,19 @@ export class WorldDetailComponent implements OnInit {
         });
       }
     }
+  }
+
+  async onToggleAllowMemberPageCreation(enabled: boolean): Promise<void> {
+    const w = this.worldStore.activeWorld();
+    if (!w || !this.worldStore.isActiveWorldOwner()) return;
+    this.editAllowMemberPageCreation.set(enabled);
+    await this.worldStore.updateWorldOverview(w.id, {
+      name: w.name,
+      tagline: w.tagline,
+      system: w.system,
+      overview: w.overview,
+      is_public: w.is_public,
+      allow_member_page_creation: enabled,
+    });
   }
 }

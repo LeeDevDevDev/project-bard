@@ -45,7 +45,7 @@
       </div>
 
       <div class="flex items-center gap-2.5">
-        @if (worldStore.isActiveWorldOwner()) {
+        @if (worldStore.canCreatePagesInActiveWorld()) {
           <button
             type="button"
             (click)="openNewPageComposer(worldStore.activePage()?.category || 'Campaign')"
@@ -131,7 +131,7 @@
 
           <!-- Archive Search & Quick Create -->
           <div class="space-y-2.5">
-            @if (worldStore.isActiveWorldOwner()) {
+            @if (worldStore.canCreatePagesInActiveWorld()) {
               <button
                 type="button"
                 (click)="openNewPageComposer(worldStore.activePage()?.category || 'Campaign')"
@@ -290,7 +290,7 @@
                       <span class="px-1.5 py-0.2 bg-[#FAF8F5] border border-[#18181B] text-[11px] font-mono font-bold text-[#18181B]">
                         {{ group.totalCount }}
                       </span>
-                      @if (worldStore.isActiveWorldOwner()) {
+                      @if (worldStore.canCreatePagesInActiveWorld()) {
                         <button
                           type="button"
                           (click)="$event.stopPropagation(); openNewPageComposer(group.category)"
@@ -399,15 +399,20 @@
         <div class="max-w-6xl mx-auto">
           @if (isComposingPage()) {
             <!-- ============================================================
-                 MODE 1: UNIFIED WIKI PAGE / NOTE COMPOSER
+                 MODE 1: TABBED WIKI PAGE / NOTE COMPOSER
                  ============================================================ -->
             <section class="card-tactile bg-[#FAF8F5] overflow-hidden">
               <div class="bg-[#1E40AF] text-white px-5 py-3 flex items-center justify-between border-b-2 border-[#18181B]">
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                   <app-icon name="feather" [size]="15" />
                   <span class="font-display text-sm">
                     {{ editingPageId() ? 'EDIT WIKI PAGE / NOTE' : 'NEW WIKI PAGE / NOTE IN ' + world.name.toUpperCase() }}
                   </span>
+                  @if (!worldStore.isActiveWorldOwner()) {
+                    <span class="px-2 py-0.5 bg-white text-[#1E40AF] font-mono text-[10px] font-bold uppercase">
+                      Member Editor
+                    </span>
+                  }
                 </div>
                 <button
                   type="button"
@@ -419,528 +424,916 @@
                 </button>
               </div>
 
-              <form (ngSubmit)="onSavePageSubmit()" class="p-6 sm:p-8 space-y-6">
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label class="label-tactile">Page Title</label>
-                    <input
-                      type="text"
-                      name="pageTitle"
-                      required
-                      [ngModel]="pageTitle()"
-                      (ngModelChange)="pageTitle.set($event)"
-                      placeholder="e.g. Curse of the Ashen Crown, The Iron Syndicate, Lord Cassian..."
-                      class="input-tactile"
-                    />
-                  </div>
-                  <div>
-                    <label class="label-tactile">Subtitle / Epithet / Status (Optional)</label>
-                    <input
-                      type="text"
-                      name="pageSubtitle"
-                      [ngModel]="pageSubtitle()"
-                      (ngModelChange)="pageSubtitle.set($event)"
-                      placeholder="e.g. Active Campaign • Level 1–10, Smuggler Guild, Grand Inquisitor..."
-                      class="input-tactile"
-                    />
-                  </div>
-                </div>
-
-                <!-- Dynamic Category Picker + Custom Category Input -->
-                <div class="p-4 bg-[#EAE4DC]/70 border-[1.5px] border-[#18181B] space-y-3">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <label class="label-tactile mb-0 flex items-center gap-1.5">
-                      <app-icon name="tag" [size]="13" />
-                      <span>Archive Category (Choose existing or type any custom category)</span>
-                    </label>
-                    <span class="text-xs font-mono font-bold text-[#1E40AF]">
-                      Sidebar Group: {{ pageCategory() || 'Note' }}
-                    </span>
-                  </div>
-
-                  <!-- Suggested & Existing Category Chips -->
-                  <div class="flex flex-wrap gap-1.5">
-                    @for (cat of worldStore.availableCategories(); track cat) {
-                      <button
-                        type="button"
-                        (click)="selectCategoryChip(cat)"
-                        [class]="
-                          pageCategory().trim().toLowerCase() === cat.toLowerCase()
-                            ? 'px-2.5 py-1 text-xs font-bold bg-[#18181B] text-[#FAF8F5] border border-[#18181B] flex items-center gap-1.5 cursor-pointer'
-                            : 'px-2.5 py-1 text-xs font-bold bg-white text-[#18181B] border border-[#18181B] hover:bg-[#F59E0B]/20 flex items-center gap-1.5 cursor-pointer'
-                        "
-                      >
-                        <app-icon [name]="categoryIcon(cat)" [size]="12" />
-                        <span>{{ cat }}</span>
-                      </button>
-                    }
-                  </div>
-
-                  <!-- Custom Category Input -->
-                  <div>
-                    <input
-                      type="text"
-                      name="pageCategory"
-                      required
-                      [ngModel]="pageCategory()"
-                      (ngModelChange)="pageCategory.set($event)"
-                      placeholder="Type any category (e.g. Organization, Campaign, Character, Deity, Spell, Session Log)..."
-                      class="input-tactile bg-white"
-                    />
-                  </div>
-                </div>
-
-                <!-- Secondary Cross-Reference Tags (Interactive Chip Input) -->
-                <div>
-                  <label class="label-tactile">
-                    Cross-Reference Tags (Optional — press comma or Enter to add)
-                  </label>
-                  <div
-                    (click)="tagDraftInput.focus()"
-                    class="input-group-tactile px-2.5 py-2 flex flex-wrap items-center gap-1.5 cursor-text"
-                  >
-                    @for (tag of pageTags(); track tag) {
-                      <span class="px-2 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-xs font-mono font-bold text-[#1E40AF] inline-flex items-center gap-1">
-                        <span>#{{ tag }}</span>
-                        <button
-                          type="button"
-                          (click)="removeTag(tag); $event.stopPropagation()"
-                          class="text-[#52525B] hover:text-[#DC2626] cursor-pointer inline-flex items-center"
-                          [attr.aria-label]="'Remove tag ' + tag"
-                        >
-                          <app-icon name="x" [size]="12" />
-                        </button>
-                      </span>
-                    }
-                    <input
-                      #tagDraftInput
-                      type="text"
-                      name="pageTagDraft"
-                      [ngModel]="pageTagDraft()"
-                      (ngModelChange)="onTagDraftChange($event)"
-                      (keydown)="onTagInputKeydown($event)"
-                      (blur)="commitDraftTag()"
-                      [placeholder]="
-                        pageTags().length === 0
-                          ? 'Type a tag and press comma or Enter (e.g. Curse of the Ashen Crown, Iron Syndicate)...'
-                          : 'Add another tag...'
-                      "
-                      class="flex-1 min-w-[180px] py-0.5 text-xs font-mono text-[#18181B] bg-transparent focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <!-- ========================================================
-                     CUSTOMIZABLE WIKI INFOBOX BUILDER (PORTRAIT + LINKABLE ROWS)
-                     ======================================================== -->
-                <div class="p-4 bg-[#EAE4DC]/60 border-[1.5px] border-[#18181B] space-y-4">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
+              <form (ngSubmit)="onSavePageSubmit()">
+                <!-- Pinned Top Header: Page Title & Subtitle -->
+                <div class="px-6 sm:px-8 pt-6 pb-5 bg-[#FAF8F5] border-b border-[#D6D0C4]">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <div class="text-xs font-bold text-[#18181B]">
-                        Wiki Infobox Sidebar (Optional)
-                      </div>
-                      <p class="text-xs text-[#52525B]">
-                        Add a portrait/image and custom sections ("Basic Information", "Physical Information"). Any page title mentioned in a value automatically becomes a link!
-                      </p>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        (click)="loadSuggestedInfoboxTemplate()"
-                        class="btn-secondary py-1 px-2.5 text-xs"
-                      >
-                        Load {{ pageCategory() || 'Default' }} Template
-                      </button>
-                      <button
-                        type="button"
-                        (click)="addInfoboxSection()"
-                        class="btn-ink py-1 px-2.5 text-xs"
-                      >
-                        <app-icon name="plus" [size]="12" />
-                        <span>Add Section</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <!-- Infobox Portrait / Image Slot -->
-                  <div class="p-3 bg-white border border-[#18181B] grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-                    <div class="md:col-span-6">
-                      <label class="label-tactile flex items-center gap-1">
-                        <app-icon name="image" [size]="12" />
-                        <span>Infobox Portrait / Crest Image URL</span>
-                      </label>
-                      <div class="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          name="pageInfoboxImageUrl"
-                          [ngModel]="pageInfoboxImageUrl()"
-                          (ngModelChange)="pageInfoboxImageUrl.set($event)"
-                          placeholder="Paste image URL or click Upload..."
-                          class="input-tactile py-1.5 text-xs font-mono"
-                        />
-                        <label class="btn-secondary py-1.5 px-2.5 shrink-0 cursor-pointer">
-                          <app-icon name="upload" [size]="12" />
-                          <span>{{ isUploadingInfoboxImage() ? '...' : 'Upload' }}</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            (change)="onInfoboxPortraitSelected($event)"
-                            [disabled]="isUploadingInfoboxImage()"
-                            class="hidden"
-                          />
-                        </label>
-                      </div>
-                    </div>
-
-                    <div class="md:col-span-6">
-                      <label class="label-tactile">Portrait Caption (Optional)</label>
+                      <label class="label-tactile">Page Title</label>
                       <input
                         type="text"
-                        name="pageInfoboxImageCaption"
-                        [ngModel]="pageInfoboxImageCaption()"
-                        (ngModelChange)="pageInfoboxImageCaption.set($event)"
-                        placeholder="e.g. Portrait of Lord Cassian in 346 AE"
-                        class="input-tactile py-1.5 text-xs"
+                        name="pageTitle"
+                        required
+                        [ngModel]="pageTitle()"
+                        (ngModelChange)="pageTitle.set($event)"
+                        placeholder="e.g. Curse of the Ashen Crown, The Iron Syndicate, Lord Cassian..."
+                        class="input-tactile"
+                      />
+                    </div>
+                    <div>
+                      <label class="label-tactile">Subtitle / Epithet / Status (Optional)</label>
+                      <input
+                        type="text"
+                        name="pageSubtitle"
+                        [ngModel]="pageSubtitle()"
+                        (ngModelChange)="pageSubtitle.set($event)"
+                        placeholder="e.g. Active Campaign • Level 1–10, Smuggler Guild, Grand Inquisitor..."
+                        class="input-tactile"
                       />
                     </div>
                   </div>
+                </div>
 
-                  @if (pageInfobox().length > 0) {
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      @for (section of pageInfobox(); track $index; let secIdx = $index) {
-                        <div class="bg-white border-[1.5px] border-[#18181B] p-3.5 space-y-3">
-                          <!-- Section Header Input -->
-                          <div class="flex items-center justify-between gap-2 pb-2 border-b border-[#D6D0C4]">
-                            <input
-                              type="text"
-                              [ngModel]="section.title"
-                              [ngModelOptions]="{ standalone: true }"
-                              (ngModelChange)="updateInfoboxSectionTitle(secIdx, $event)"
-                              placeholder="Section Title (e.g. Basic Information)"
-                              class="input-tactile py-1 px-2 text-xs font-bold bg-[#EAE4DC]/50"
-                            />
+                <!-- Tactile Folder Tab Bar for Page Composer -->
+                <div class="flex flex-wrap items-center bg-[#EAE4DC] border-b-2 border-[#18181B] px-6 sm:px-8 pt-2.5 gap-1">
+                  <!-- Tab 1: Page Content (Public Wiki & Secret Notes) -->
+                  <button
+                    type="button"
+                    (click)="composerSectionTab.set('content')"
+                    [class]="
+                      composerSectionTab() === 'content'
+                        ? 'px-4 py-2.5 text-xs font-bold bg-[#FAF8F5] text-[#1E40AF] border-x-[1.5px] border-t-[1.5px] border-[#18181B] -mb-[2px] pb-[12px] flex items-center gap-2 cursor-pointer'
+                        : 'px-4 py-2.5 text-xs font-bold text-[#52525B] hover:text-[#18181B] flex items-center gap-2 cursor-pointer'
+                    "
+                  >
+                    <app-icon name="feather" [size]="13" />
+                    <span>Page Content</span>
+                    @if (!worldStore.isRichTextEmpty(pageSecretContent()) && worldStore.isActiveWorldOwner()) {
+                      <span class="w-2 h-2 rounded-full bg-[#DC2626]" title="Has Secret Notes"></span>
+                    }
+                  </button>
+
+                  <!-- Tab 2: Category & Tags -->
+                  <button
+                    type="button"
+                    (click)="composerSectionTab.set('classification')"
+                    [class]="
+                      composerSectionTab() === 'classification'
+                        ? 'px-4 py-2.5 text-xs font-bold bg-[#FAF8F5] text-[#1E40AF] border-x-[1.5px] border-t-[1.5px] border-[#18181B] -mb-[2px] pb-[12px] flex items-center gap-2 cursor-pointer'
+                        : 'px-4 py-2.5 text-xs font-bold text-[#52525B] hover:text-[#18181B] flex items-center gap-2 cursor-pointer'
+                    "
+                  >
+                    <app-icon name="tag" [size]="13" />
+                    <span>Category &amp; Tags</span>
+                    <span class="px-1.5 py-0.2 bg-[#18181B] text-[#FAF8F5] font-mono text-[10px] uppercase">
+                      {{ pageCategory() || 'Note' }}{{ pageTags().length > 0 ? ' +' + pageTags().length : '' }}
+                    </span>
+                  </button>
+
+                  <!-- Tab 3: Wiki Infobox -->
+                  <button
+                    type="button"
+                    (click)="composerSectionTab.set('infobox')"
+                    [class]="
+                      composerSectionTab() === 'infobox'
+                        ? 'px-4 py-2.5 text-xs font-bold bg-[#FAF8F5] text-[#1E40AF] border-x-[1.5px] border-t-[1.5px] border-[#18181B] -mb-[2px] pb-[12px] flex items-center gap-2 cursor-pointer'
+                        : 'px-4 py-2.5 text-xs font-bold text-[#52525B] hover:text-[#18181B] flex items-center gap-2 cursor-pointer'
+                    "
+                  >
+                    <app-icon name="book-open" [size]="13" />
+                    <span>Wiki Infobox</span>
+                    @if (pageInfobox().length > 0 || pageInfoboxImageUrl().trim()) {
+                      <span class="px-1.5 py-0.2 bg-[#F59E0B] text-[#18181B] font-mono text-[10px] font-bold">
+                        {{ pageInfobox().length + (pageInfoboxImageUrl().trim() ? 1 : 0) }}
+                      </span>
+                    }
+                  </button>
+
+                  <!-- Tab 4: Permissions & Access (World Owner Only) -->
+                  @if (worldStore.isActiveWorldOwner()) {
+                    <button
+                      type="button"
+                      (click)="composerSectionTab.set('permissions')"
+                      [class]="
+                        composerSectionTab() === 'permissions'
+                          ? 'px-4 py-2.5 text-xs font-bold bg-[#FAF8F5] text-[#1E40AF] border-x-[1.5px] border-t-[1.5px] border-[#18181B] -mb-[2px] pb-[12px] flex items-center gap-2 cursor-pointer'
+                          : 'px-4 py-2.5 text-xs font-bold text-[#52525B] hover:text-[#18181B] flex items-center gap-2 cursor-pointer'
+                      "
+                    >
+                      <app-icon name="users" [size]="13" />
+                      <span>Permissions &amp; Access</span>
+                      @if (pageAllowAllMembersEdit()) {
+                        <span class="px-1.5 py-0.2 bg-[#1E40AF] text-white font-mono text-[10px] font-bold uppercase">
+                          All Edit
+                        </span>
+                      } @else if (pageEditorUserIds().length > 0) {
+                        <span class="px-1.5 py-0.2 bg-[#1E40AF] text-white font-mono text-[10px] font-bold">
+                          {{ pageEditorUserIds().length }}
+                        </span>
+                      }
+                      @if (pageIsPrivate() || isPublicWikiEmpty()) {
+                        <span class="px-1.5 py-0.2 bg-[#DC2626] text-white font-mono text-[10px] font-bold uppercase">
+                          Private
+                        </span>
+                      }
+                    </button>
+                  }
+                </div>
+
+                <!-- ========================================================
+                     TAB BODY CONTAINER
+                     ======================================================== -->
+                <div class="p-6 sm:p-8 space-y-6">
+                  <!-- TAB 1: PAGE CONTENT (PUBLIC WIKI & SECRET NOTES) -->
+                  @if (composerSectionTab() === 'content') {
+                    <div class="space-y-0">
+                      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span class="text-xs font-bold text-[#18181B]">
+                            Writing Layer:
+                          </span>
+                          <button
+                            type="button"
+                            (click)="composerSectionTab.set('classification')"
+                            class="px-2 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-[11px] font-mono font-bold text-[#18181B] hover:border-[#1E40AF] inline-flex items-center gap-1 cursor-pointer"
+                            title="Click to change Category or Tags"
+                          >
+                            <app-icon [name]="categoryIcon(pageCategory())" [size]="11" />
+                            <span>{{ pageCategory() || 'Note' }}</span>
+                          </button>
+                        </div>
+
+                        @if (worldStore.isActiveWorldOwner()) {
+                          <span class="text-xs text-[#52525B]">
+                            Switch between Public Wiki &amp; Secret Notes below
+                          </span>
+                        } @else {
+                          <span class="px-2 py-0.5 bg-[#EFF6FF] border border-[#1E40AF] text-[11px] font-mono font-bold text-[#1E40AF]">
+                            MEMBER EDITOR • PUBLIC WIKI &amp; INFOBOX
+                          </span>
+                        }
+                      </div>
+
+                      <!-- Editor Layer Sub-Tabs -->
+                      <div class="flex items-center border-t-[1.5px] border-x-[1.5px] border-[#18181B] bg-[#EAE4DC]">
+                        <button
+                          type="button"
+                          (click)="composerLayerTab.set('public')"
+                          [class]="
+                            composerLayerTab() === 'public'
+                              ? 'px-4 py-2.5 text-xs font-bold bg-[#1E40AF] text-white border-r-[1.5px] border-[#18181B] flex items-center gap-2 cursor-pointer'
+                              : 'px-4 py-2.5 text-xs font-bold bg-[#EAE4DC] text-[#18181B] hover:bg-white border-r-[1.5px] border-[#18181B] flex items-center gap-2 cursor-pointer'
+                          "
+                        >
+                          <app-icon name="globe" [size]="13" />
+                          <span>Public Wiki</span>
+                        </button>
+
+                        @if (worldStore.isActiveWorldOwner()) {
+                          <button
+                            type="button"
+                            (click)="composerLayerTab.set('secret')"
+                            [class]="
+                              composerLayerTab() === 'secret'
+                                ? 'px-4 py-2.5 text-xs font-bold bg-[#DC2626] text-white border-r-[1.5px] border-[#18181B] flex items-center gap-2 cursor-pointer'
+                                : 'px-4 py-2.5 text-xs font-bold bg-[#EAE4DC] text-[#DC2626] hover:bg-[#FEF2F2] border-r-[1.5px] border-[#18181B] flex items-center gap-2 cursor-pointer'
+                            "
+                          >
+                            <app-icon name="lock" [size]="13" />
+                            <span>Secret Notes</span>
+                            @if (!worldStore.isRichTextEmpty(pageSecretContent())) {
+                              <span class="px-1.5 py-0.2 bg-white text-[#DC2626] font-mono text-[10px] font-bold">
+                                HAS NOTES
+                              </span>
+                            }
+                          </button>
+                        }
+                      </div>
+
+                      <!-- Active WYSIWYG Editor Surface -->
+                      @if (composerLayerTab() === 'public' || !worldStore.isActiveWorldOwner()) {
+                        <app-folio-editor
+                          variant="public"
+                          [content]="pageContent()"
+                          (contentChange)="pageContent.set($event)"
+                          [wikiPages]="wikiLinkTargets()"
+                          [uploadHandler]="editorUploadHandler"
+                          placeholder="Write public wiki lore, headings, numbered lists, images/galleries, or right-click any phrase to link to another page..."
+                        />
+                      } @else {
+                        <app-folio-editor
+                          variant="secret"
+                          [content]="pageSecretContent()"
+                          (contentChange)="pageSecretContent.set($event)"
+                          [wikiPages]="wikiLinkTargets()"
+                          [uploadHandler]="editorUploadHandler"
+                          placeholder="Write private DM notes, hidden motives, plot twists, secret maps, or secret links (only visible to the DM and trusted players)..."
+                        />
+                      }
+                    </div>
+                  }
+
+                  <!-- TAB 2: CATEGORY & CROSS-REFERENCE TAGS -->
+                  @if (composerSectionTab() === 'classification') {
+                    <div class="space-y-6">
+                      <!-- Dynamic Category Picker + Custom Category Input -->
+                      <div class="p-4 bg-[#EAE4DC]/70 border-[1.5px] border-[#18181B] space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <label class="label-tactile mb-0 flex items-center gap-1.5">
+                            <app-icon name="tag" [size]="13" />
+                            <span>Archive Category (Choose existing or type any custom category)</span>
+                          </label>
+                          <span class="text-xs font-mono font-bold text-[#1E40AF]">
+                            Sidebar Group: {{ pageCategory() || 'Note' }}
+                          </span>
+                        </div>
+
+                        <!-- Suggested & Existing Category Chips -->
+                        <div class="flex flex-wrap gap-1.5">
+                          @for (cat of worldStore.availableCategories(); track cat) {
                             <button
                               type="button"
-                              (click)="removeInfoboxSection(secIdx)"
-                              class="p-1 text-[#52525B] hover:text-[#DC2626] cursor-pointer shrink-0"
-                              title="Remove section"
+                              (click)="selectCategoryChip(cat)"
+                              [class]="
+                                pageCategory().trim().toLowerCase() === cat.toLowerCase()
+                                  ? 'px-2.5 py-1 text-xs font-bold bg-[#18181B] text-[#FAF8F5] border border-[#18181B] flex items-center gap-1.5 cursor-pointer'
+                                  : 'px-2.5 py-1 text-xs font-bold bg-white text-[#18181B] border border-[#18181B] hover:bg-[#F59E0B]/20 flex items-center gap-1.5 cursor-pointer'
+                              "
                             >
-                              <app-icon name="x" [size]="14" />
+                              <app-icon [name]="categoryIcon(cat)" [size]="12" />
+                              <span>{{ cat }}</span>
                             </button>
+                          }
+                        </div>
+
+                        <!-- Custom Category Input -->
+                        <div>
+                          <input
+                            type="text"
+                            name="pageCategory"
+                            required
+                            [ngModel]="pageCategory()"
+                            (ngModelChange)="pageCategory.set($event)"
+                            placeholder="Type any category (e.g. Organization, Campaign, Character, Deity, Spell, Session Log)..."
+                            class="input-tactile bg-white"
+                          />
+                        </div>
+                      </div>
+
+                      <!-- Secondary Cross-Reference Tags (Interactive Chip Input) -->
+                      <div>
+                        <label class="label-tactile">
+                          Cross-Reference Tags (Optional — press comma or Enter to add)
+                        </label>
+                        <div
+                          (click)="tagDraftInput.focus()"
+                          class="input-group-tactile px-2.5 py-2 flex flex-wrap items-center gap-1.5 cursor-text"
+                        >
+                          @for (tag of pageTags(); track tag) {
+                            <span class="px-2 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-xs font-mono font-bold text-[#1E40AF] inline-flex items-center gap-1">
+                              <span>#{{ tag }}</span>
+                              <button
+                                type="button"
+                                (click)="removeTag(tag); $event.stopPropagation()"
+                                class="text-[#52525B] hover:text-[#DC2626] cursor-pointer inline-flex items-center"
+                                [attr.aria-label]="'Remove tag ' + tag"
+                              >
+                                <app-icon name="x" [size]="12" />
+                              </button>
+                            </span>
+                          }
+                          <input
+                            #tagDraftInput
+                            type="text"
+                            name="pageTagDraft"
+                            [ngModel]="pageTagDraft()"
+                            (ngModelChange)="onTagDraftChange($event)"
+                            (keydown)="onTagInputKeydown($event)"
+                            (blur)="commitDraftTag()"
+                            [placeholder]="
+                              pageTags().length === 0
+                                ? 'Type a tag and press comma or Enter (e.g. Curse of the Ashen Crown, Iron Syndicate)...'
+                                : 'Add another tag...'
+                            "
+                            class="flex-1 min-w-[180px] py-0.5 text-xs font-mono text-[#18181B] bg-transparent focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  }
+
+                  <!-- TAB 3: CUSTOMIZABLE WIKI INFOBOX BUILDER -->
+                  @if (composerSectionTab() === 'infobox') {
+                    <div class="p-4 bg-[#EAE4DC]/60 border-[1.5px] border-[#18181B] space-y-4">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div class="text-xs font-bold text-[#18181B]">
+                            Wiki Infobox Sidebar (Optional)
                           </div>
+                          <p class="text-xs text-[#52525B]">
+                            Add a portrait/image and custom sections ("Basic Information", "Physical Information"). Any page title mentioned in a value automatically becomes a link!
+                          </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            (click)="loadSuggestedInfoboxTemplate()"
+                            class="btn-secondary py-1 px-2.5 text-xs"
+                          >
+                            Load {{ pageCategory() || 'Default' }} Template
+                          </button>
+                          <button
+                            type="button"
+                            (click)="addInfoboxSection()"
+                            class="btn-ink py-1 px-2.5 text-xs"
+                          >
+                            <app-icon name="plus" [size]="12" />
+                            <span>Add Section</span>
+                          </button>
+                        </div>
+                      </div>
 
-                          <!-- Field Rows (Label -> Value + Live Search Linker) -->
-                          <div class="space-y-2.5">
-                            @for (field of section.fields; track $index; let fieldIdx = $index) {
-                              <div class="space-y-1.5">
-                                <div class="flex items-center gap-1.5">
-                                  <input
-                                    type="text"
-                                    [ngModel]="field.label"
-                                    [ngModelOptions]="{ standalone: true }"
-                                    (ngModelChange)="updateInfoboxField(secIdx, fieldIdx, 'label', $event)"
-                                    placeholder="Label (e.g. Born Date)"
-                                    class="input-tactile py-1 px-2 text-xs font-semibold w-2/5"
-                                  />
-                                  <div class="relative flex-1">
-                                    <input
-                                      type="text"
-                                      [ngModel]="field.value"
-                                      [ngModelOptions]="{ standalone: true }"
-                                      (ngModelChange)="updateInfoboxField(secIdx, fieldIdx, 'value', $event)"
-                                      (keydown)="onInfoboxValueKeydown($event, secIdx, fieldIdx, field.value)"
-                                      (focus)="focusedInfoboxField.set({ secIdx, fieldIdx }); infoboxHighlightIndex.set(0)"
-                                      (blur)="focusedInfoboxField.set(null)"
-                                      placeholder="Value (type to search & link pages)"
-                                      class="input-tactile py-1 px-2 text-xs w-full"
-                                    />
+                      <!-- Infobox Portrait / Image Slot -->
+                      <div class="p-3 bg-white border border-[#18181B] grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+                        <div class="md:col-span-6">
+                          <label class="label-tactile flex items-center gap-1">
+                            <app-icon name="image" [size]="12" />
+                            <span>Infobox Portrait / Crest Image URL</span>
+                          </label>
+                          <div class="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              name="pageInfoboxImageUrl"
+                              [ngModel]="pageInfoboxImageUrl()"
+                              (ngModelChange)="pageInfoboxImageUrl.set($event)"
+                              placeholder="Paste image URL or click Upload..."
+                              class="input-tactile py-1.5 text-xs font-mono"
+                            />
+                            <label class="btn-secondary py-1.5 px-2.5 shrink-0 cursor-pointer">
+                              <app-icon name="upload" [size]="12" />
+                              <span>{{ isUploadingInfoboxImage() ? '...' : 'Upload' }}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                (change)="onInfoboxPortraitSelected($event)"
+                                [disabled]="isUploadingInfoboxImage()"
+                                class="hidden"
+                              />
+                            </label>
+                          </div>
+                        </div>
 
-                                    <!-- Live Inline Search Matches while typing in Value input -->
-                                    @if (
-                                      focusedInfoboxField()?.secIdx === secIdx &&
-                                      focusedInfoboxField()?.fieldIdx === fieldIdx &&
-                                      !(
-                                        activeInfoboxLinkPicker()?.secIdx === secIdx &&
-                                        activeInfoboxLinkPicker()?.fieldIdx === fieldIdx
-                                      ) &&
-                                      inlineInfoboxMatches(field.value).length > 0
-                                    ) {
-                                      <div class="absolute left-0 right-0 top-full mt-1 z-30 bg-[#FAF8F5] border-[1.5px] border-[#18181B] shadow-[3px_3px_0px_#18181B] divide-y divide-[#D6D0C4]">
-                                        <div class="px-2 py-1 bg-[#EAE4DC] text-[10px] font-mono font-bold uppercase text-[#52525B] flex items-center justify-between">
-                                          <span>Matching Wiki Pages</span>
-                                          <span>↑/↓ + Enter</span>
-                                        </div>
-                                        @for (target of inlineInfoboxMatches(field.value); track target.id; let idx = $index) {
-                                          <button
-                                            type="button"
-                                            (mouseenter)="infoboxHighlightIndex.set(idx)"
-                                            (mousedown)="$event.preventDefault(); insertPageLinkIntoInfoboxField(secIdx, fieldIdx, target.title, true)"
-                                            [class]="
-                                              idx === infoboxHighlightIndex()
-                                                ? 'w-full text-left px-2.5 py-1.5 text-xs bg-[#1E40AF] text-white flex items-center justify-between gap-2 cursor-pointer transition'
-                                                : 'w-full text-left px-2.5 py-1.5 text-xs hover:bg-[#1E40AF] hover:text-white flex items-center justify-between gap-2 cursor-pointer transition'
-                                            "
-                                          >
-                                            <span class="font-bold truncate inline-flex items-center gap-1">
-                                              <app-icon name="link" [size]="11" />
-                                              <span>{{ target.title }}</span>
-                                            </span>
-                                            <span class="px-1.5 py-0.2 bg-[#EAE4DC] text-[#18181B] text-[10px] font-mono font-bold uppercase shrink-0">
-                                              {{ target.category }}
-                                            </span>
-                                          </button>
-                                        }
-                                      </div>
-                                    }
-                                  </div>
-                                  <button
-                                    type="button"
-                                    (click)="toggleInfoboxLinkPicker(secIdx, fieldIdx)"
-                                    [class]="
-                                      activeInfoboxLinkPicker()?.secIdx === secIdx &&
-                                      activeInfoboxLinkPicker()?.fieldIdx === fieldIdx
-                                        ? 'p-1.5 border border-[#18181B] bg-[#1E40AF] text-white cursor-pointer shrink-0'
-                                        : 'p-1.5 border border-[#18181B] bg-[#EAE4DC] text-[#1E40AF] hover:bg-[#1E40AF] hover:text-white cursor-pointer shrink-0'
-                                    "
-                                    title="Search & link a Wiki Page"
-                                  >
-                                    <app-icon name="link" [size]="12" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    (click)="removeInfoboxField(secIdx, fieldIdx)"
-                                    class="p-1 text-[#52525B] hover:text-[#DC2626] cursor-pointer shrink-0"
-                                    title="Remove row"
-                                  >
-                                    <app-icon name="x" [size]="13" />
-                                  </button>
-                                </div>
+                        <div class="md:col-span-6">
+                          <label class="label-tactile">Portrait Caption (Optional)</label>
+                          <input
+                            type="text"
+                            name="pageInfoboxImageCaption"
+                            [ngModel]="pageInfoboxImageCaption()"
+                            (ngModelChange)="pageInfoboxImageCaption.set($event)"
+                            placeholder="e.g. Portrait of Lord Cassian in 346 AE"
+                            class="input-tactile py-1.5 text-xs"
+                          />
+                        </div>
+                      </div>
 
-                                <!-- Linked Page Chips for this Row -->
-                                @if (extractLinkedPagesFromValue(field.value).length > 0) {
-                                  <div class="flex flex-wrap items-center gap-1 pl-1">
-                                    <span class="text-[10px] font-mono uppercase text-[#52525B]">Linked:</span>
-                                    @for (linkedTitle of extractLinkedPagesFromValue(field.value); track linkedTitle) {
-                                      <span class="px-1.5 py-0.5 bg-[#EFF6FF] border border-[#1E40AF] text-[11px] font-bold text-[#1E40AF] inline-flex items-center gap-1">
-                                        <app-icon name="link" [size]="10" />
-                                        <span>{{ linkedTitle }}</span>
-                                        <button
-                                          type="button"
-                                          (click)="removeLinkedPageFromInfoboxField(secIdx, fieldIdx, linkedTitle)"
-                                          class="hover:text-[#DC2626] cursor-pointer inline-flex items-center"
-                                          title="Remove link"
-                                        >
-                                          <app-icon name="x" [size]="10" />
-                                        </button>
-                                      </span>
-                                    }
-                                  </div>
-                                }
+                      @if (pageInfobox().length > 0) {
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          @for (section of pageInfobox(); track $index; let secIdx = $index) {
+                            <div class="bg-white border-[1.5px] border-[#18181B] p-3.5 space-y-3">
+                              <!-- Section Header Input -->
+                              <div class="flex items-center justify-between gap-2 pb-2 border-b border-[#D6D0C4]">
+                                <input
+                                  type="text"
+                                  [ngModel]="section.title"
+                                  [ngModelOptions]="{ standalone: true }"
+                                  (ngModelChange)="updateInfoboxSectionTitle(secIdx, $event)"
+                                  placeholder="Section Title (e.g. Basic Information)"
+                                  class="input-tactile py-1 px-2 text-xs font-bold bg-[#EAE4DC]/50"
+                                />
+                                <button
+                                  type="button"
+                                  (click)="removeInfoboxSection(secIdx)"
+                                  class="p-1 text-[#52525B] hover:text-[#DC2626] cursor-pointer shrink-0"
+                                  title="Remove section"
+                                >
+                                  <app-icon name="x" [size]="14" />
+                                </button>
+                              </div>
 
-                                <!-- Search-Driven Wiki Page Link Picker for this Infobox Row -->
-                                @if (
-                                  activeInfoboxLinkPicker()?.secIdx === secIdx &&
-                                  activeInfoboxLinkPicker()?.fieldIdx === fieldIdx
-                                ) {
-                                  <div class="p-2.5 bg-[#EAE4DC] border border-[#18181B] space-y-2">
-                                    <div class="flex items-center justify-between text-[11px] font-bold text-[#18181B]">
-                                      <span>Search Wiki Page to link in "{{ field.label || 'Field' }}" (↑/↓ + Enter):</span>
-                                      <button
-                                        type="button"
-                                        (click)="activeInfoboxLinkPicker.set(null)"
-                                        class="text-[#52525B] hover:text-[#18181B] cursor-pointer"
-                                      >
-                                        <app-icon name="x" [size]="12" />
-                                      </button>
-                                    </div>
-
-                                    <div class="input-group-tactile flex items-center px-2 bg-white">
-                                      <app-icon name="search" [size]="12" class="text-[#52525B] shrink-0" />
+                              <!-- Field Rows (Label -> Value + Live Search Linker) -->
+                              <div class="space-y-2.5">
+                                @for (field of section.fields; track $index; let fieldIdx = $index) {
+                                  <div class="space-y-1.5">
+                                    <div class="flex items-center gap-1.5">
                                       <input
                                         type="text"
-                                        [ngModel]="infoboxLinkSearchQuery()"
+                                        [ngModel]="field.label"
                                         [ngModelOptions]="{ standalone: true }"
-                                        (ngModelChange)="onInfoboxPickerSearchChange($event)"
-                                        (keydown)="onInfoboxPickerSearchKeydown($event, secIdx, fieldIdx)"
-                                        placeholder="Type page title or category to search..."
-                                        class="w-full py-1 pl-2 text-xs text-[#18181B] bg-transparent focus:outline-none"
+                                        (ngModelChange)="updateInfoboxField(secIdx, fieldIdx, 'label', $event)"
+                                        placeholder="Label (e.g. Born Date)"
+                                        class="input-tactile py-1 px-2 text-xs font-semibold w-2/5"
                                       />
-                                    </div>
+                                      <div class="relative flex-1">
+                                        <input
+                                          type="text"
+                                          [ngModel]="field.value"
+                                          [ngModelOptions]="{ standalone: true }"
+                                          (ngModelChange)="updateInfoboxField(secIdx, fieldIdx, 'value', $event)"
+                                          (keydown)="onInfoboxValueKeydown($event, secIdx, fieldIdx, field.value)"
+                                          (focus)="focusedInfoboxField.set({ secIdx, fieldIdx }); infoboxHighlightIndex.set(0)"
+                                          (blur)="focusedInfoboxField.set(null)"
+                                          placeholder="Value (type to search & link pages)"
+                                          class="input-tactile py-1 px-2 text-xs w-full"
+                                        />
 
-                                    @if (infoboxLinkSearchQuery().trim()) {
-                                      <div class="max-h-36 overflow-y-auto divide-y divide-[#D6D0C4] border border-[#18181B] bg-white">
-                                        @for (target of filteredInfoboxLinkTargets(); track target.id; let idx = $index) {
-                                          <button
-                                            type="button"
-                                            (mouseenter)="infoboxHighlightIndex.set(idx)"
-                                            (click)="insertPageLinkIntoInfoboxField(secIdx, fieldIdx, target.title)"
-                                            [class]="
-                                              idx === infoboxHighlightIndex()
-                                                ? 'w-full text-left px-2.5 py-1.5 text-xs bg-[#1E40AF] text-white flex items-center justify-between gap-2 cursor-pointer transition'
-                                                : 'w-full text-left px-2.5 py-1.5 text-xs hover:bg-[#1E40AF] hover:text-white flex items-center justify-between gap-2 cursor-pointer transition'
-                                            "
-                                          >
-                                            <span class="font-bold truncate">{{ target.title }}</span>
-                                            <span class="px-1.5 py-0.2 bg-[#EAE4DC] text-[#18181B] text-[10px] font-mono font-bold uppercase shrink-0">
-                                              {{ target.category }}
-                                            </span>
-                                          </button>
-                                        } @empty {
-                                          <div class="p-2 text-xs text-[#52525B] text-center">
-                                            No matching pages found for "{{ infoboxLinkSearchQuery() }}".
+                                        <!-- Live Inline Search Matches while typing in Value input -->
+                                        @if (
+                                          focusedInfoboxField()?.secIdx === secIdx &&
+                                          focusedInfoboxField()?.fieldIdx === fieldIdx &&
+                                          !(
+                                            activeInfoboxLinkPicker()?.secIdx === secIdx &&
+                                            activeInfoboxLinkPicker()?.fieldIdx === fieldIdx
+                                          ) &&
+                                          inlineInfoboxMatches(field.value).length > 0
+                                        ) {
+                                          <div class="absolute left-0 right-0 top-full mt-1 z-30 bg-[#FAF8F5] border-[1.5px] border-[#18181B] shadow-[3px_3px_0px_#18181B] divide-y divide-[#D6D0C4]">
+                                            <div class="px-2 py-1 bg-[#EAE4DC] text-[10px] font-mono font-bold uppercase text-[#52525B] flex items-center justify-between">
+                                              <span>Matching Wiki Pages</span>
+                                              <span>↑/↓ + Enter</span>
+                                            </div>
+                                            @for (target of inlineInfoboxMatches(field.value); track target.id; let idx = $index) {
+                                              <button
+                                                type="button"
+                                                (mouseenter)="infoboxHighlightIndex.set(idx)"
+                                                (mousedown)="$event.preventDefault(); insertPageLinkIntoInfoboxField(secIdx, fieldIdx, target.title, true)"
+                                                [class]="
+                                                  idx === infoboxHighlightIndex()
+                                                    ? 'w-full text-left px-2.5 py-1.5 text-xs bg-[#1E40AF] text-white flex items-center justify-between gap-2 cursor-pointer transition'
+                                                    : 'w-full text-left px-2.5 py-1.5 text-xs hover:bg-[#1E40AF] hover:text-white flex items-center justify-between gap-2 cursor-pointer transition'
+                                                "
+                                              >
+                                                <span class="font-bold truncate inline-flex items-center gap-1">
+                                                  <app-icon name="link" [size]="11" />
+                                                  <span>{{ target.title }}</span>
+                                                </span>
+                                                <span class="px-1.5 py-0.2 bg-[#EAE4DC] text-[#18181B] text-[10px] font-mono font-bold uppercase shrink-0">
+                                                  {{ target.category }}
+                                                </span>
+                                              </button>
+                                            }
                                           </div>
                                         }
                                       </div>
-                                    } @else {
-                                      <div class="text-[11px] text-[#52525B] font-mono">
-                                        Type above to search pages across this World.
+                                      <button
+                                        type="button"
+                                        (click)="toggleInfoboxLinkPicker(secIdx, fieldIdx)"
+                                        [class]="
+                                          activeInfoboxLinkPicker()?.secIdx === secIdx &&
+                                          activeInfoboxLinkPicker()?.fieldIdx === fieldIdx
+                                            ? 'p-1.5 border border-[#18181B] bg-[#1E40AF] text-white cursor-pointer shrink-0'
+                                            : 'p-1.5 border border-[#18181B] bg-[#EAE4DC] text-[#1E40AF] hover:bg-[#1E40AF] hover:text-white cursor-pointer shrink-0'
+                                        "
+                                        title="Search & link a Wiki Page"
+                                      >
+                                        <app-icon name="link" [size]="12" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        (click)="removeInfoboxField(secIdx, fieldIdx)"
+                                        class="p-1 text-[#52525B] hover:text-[#DC2626] cursor-pointer shrink-0"
+                                        title="Remove row"
+                                      >
+                                        <app-icon name="x" [size]="13" />
+                                      </button>
+                                    </div>
+
+                                    <!-- Linked Page Chips for this Row -->
+                                    @if (extractLinkedPagesFromValue(field.value).length > 0) {
+                                      <div class="flex flex-wrap items-center gap-1 pl-1">
+                                        <span class="text-[10px] font-mono uppercase text-[#52525B]">Linked:</span>
+                                        @for (linkedTitle of extractLinkedPagesFromValue(field.value); track linkedTitle) {
+                                          <span class="px-1.5 py-0.5 bg-[#EFF6FF] border border-[#1E40AF] text-[11px] font-bold text-[#1E40AF] inline-flex items-center gap-1">
+                                            <app-icon name="link" [size]="10" />
+                                            <span>{{ linkedTitle }}</span>
+                                            <button
+                                              type="button"
+                                              (click)="removeLinkedPageFromInfoboxField(secIdx, fieldIdx, linkedTitle)"
+                                              class="hover:text-[#DC2626] cursor-pointer inline-flex items-center"
+                                              title="Remove link"
+                                            >
+                                              <app-icon name="x" [size]="10" />
+                                            </button>
+                                          </span>
+                                        }
+                                      </div>
+                                    }
+
+                                    <!-- Search-Driven Wiki Page Link Picker for this Infobox Row -->
+                                    @if (
+                                      activeInfoboxLinkPicker()?.secIdx === secIdx &&
+                                      activeInfoboxLinkPicker()?.fieldIdx === fieldIdx
+                                    ) {
+                                      <div class="p-2.5 bg-[#EAE4DC] border border-[#18181B] space-y-2">
+                                        <div class="flex items-center justify-between text-[11px] font-bold text-[#18181B]">
+                                          <span>Search Wiki Page to link in "{{ field.label || 'Field' }}" (↑/↓ + Enter):</span>
+                                          <button
+                                            type="button"
+                                            (click)="activeInfoboxLinkPicker.set(null)"
+                                            class="text-[#52525B] hover:text-[#18181B] cursor-pointer"
+                                          >
+                                            <app-icon name="x" [size]="12" />
+                                          </button>
+                                        </div>
+
+                                        <div class="input-group-tactile flex items-center px-2 bg-white">
+                                          <app-icon name="search" [size]="12" class="text-[#52525B] shrink-0" />
+                                          <input
+                                            type="text"
+                                            [ngModel]="infoboxLinkSearchQuery()"
+                                            [ngModelOptions]="{ standalone: true }"
+                                            (ngModelChange)="onInfoboxPickerSearchChange($event)"
+                                            (keydown)="onInfoboxPickerSearchKeydown($event, secIdx, fieldIdx)"
+                                            placeholder="Type page title or category to search..."
+                                            class="w-full py-1 pl-2 text-xs text-[#18181B] bg-transparent focus:outline-none"
+                                          />
+                                        </div>
+
+                                        @if (infoboxLinkSearchQuery().trim()) {
+                                          <div class="max-h-36 overflow-y-auto divide-y divide-[#D6D0C4] border border-[#18181B] bg-white">
+                                            @for (target of filteredInfoboxLinkTargets(); track target.id; let idx = $index) {
+                                              <button
+                                                type="button"
+                                                (mouseenter)="infoboxHighlightIndex.set(idx)"
+                                                (click)="insertPageLinkIntoInfoboxField(secIdx, fieldIdx, target.title)"
+                                                [class]="
+                                                  idx === infoboxHighlightIndex()
+                                                    ? 'w-full text-left px-2.5 py-1.5 text-xs bg-[#1E40AF] text-white flex items-center justify-between gap-2 cursor-pointer transition'
+                                                    : 'w-full text-left px-2.5 py-1.5 text-xs hover:bg-[#1E40AF] hover:text-white flex items-center justify-between gap-2 cursor-pointer transition'
+                                                "
+                                              >
+                                                <span class="font-bold truncate">{{ target.title }}</span>
+                                                <span class="px-1.5 py-0.2 bg-[#EAE4DC] text-[#18181B] text-[10px] font-mono font-bold uppercase shrink-0">
+                                                  {{ target.category }}
+                                                </span>
+                                              </button>
+                                            } @empty {
+                                              <div class="p-2 text-xs text-[#52525B] text-center">
+                                                No matching pages found for "{{ infoboxLinkSearchQuery() }}".
+                                              </div>
+                                            }
+                                          </div>
+                                        } @else {
+                                          <div class="text-[11px] text-[#52525B] font-mono">
+                                            Type above to search pages across this World.
+                                          </div>
+                                        }
                                       </div>
                                     }
                                   </div>
                                 }
                               </div>
-                            }
-                          </div>
 
-                          <button
-                            type="button"
-                            (click)="addInfoboxField(secIdx)"
-                            class="text-xs font-bold text-[#1E40AF] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <app-icon name="plus" [size]="12" />
-                            <span>Add Field Row</span>
-                          </button>
+                              <button
+                                type="button"
+                                (click)="addInfoboxField(secIdx)"
+                                class="text-xs font-bold text-[#1E40AF] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <app-icon name="plus" [size]="12" />
+                                <span>Add Field Row</span>
+                              </button>
+                            </div>
+                          }
+                        </div>
+                      } @else {
+                        <div class="p-4 bg-white border border-dashed border-[#18181B] text-xs text-[#52525B] flex flex-wrap items-center justify-between gap-3">
+                          <span>No infobox sections added yet. Click <strong>Load {{ pageCategory() || 'Default' }} Template</strong> or <strong>Add Section</strong> above to build a structured sidebar!</span>
                         </div>
                       }
                     </div>
                   }
-                </div>
 
-                <!-- ========================================================
-                     TABBED WYSIWYG EDITOR (PUBLIC WIKI vs. SECRET NOTES)
-                     ======================================================== -->
-                <div class="space-y-0">
-                  <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                    <label class="label-tactile mb-0">
-                      Page Content
-                    </label>
-                    <span class="text-xs text-[#52525B]">
-                      Switch tabs below to write Public Wiki vs. Secret Notes
-                    </span>
-                  </div>
+                  <!-- TAB 4: PERMISSIONS & ACCESS (WORLD OWNER ONLY) -->
+                  @if (composerSectionTab() === 'permissions' && worldStore.isActiveWorldOwner()) {
+                    <div class="space-y-5">
+                      <!-- 1. Entire Page Visibility Toggle -->
+                      <div
+                        [class]="
+                          isPublicWikiEmpty()
+                            ? 'p-4 bg-[#FEF2F2] border-[1.5px] border-[#DC2626] flex items-center justify-between gap-3'
+                            : 'p-4 bg-[#EAE4DC] border-[1.5px] border-[#18181B] flex items-center justify-between gap-3'
+                        "
+                      >
+                        <div class="space-y-0.5">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-xs font-bold text-[#18181B]">
+                              Keep entire page Private (Hide from regular members &amp; public readers)
+                            </span>
+                            @if (isPublicWikiEmpty()) {
+                              <span class="px-1.5 py-0.5 bg-[#DC2626] text-white font-mono text-[10px] font-bold uppercase inline-flex items-center gap-1">
+                                <app-icon name="lock" [size]="10" />
+                                <span>AUTO-PRIVATE (EMPTY PUBLIC WIKI)</span>
+                              </span>
+                            }
+                          </div>
+                          @if (isPublicWikiEmpty()) {
+                            <div class="text-xs text-[#DC2626] font-semibold">
+                              Because the Public Wiki tab is empty, this page will automatically be saved as Private so its title and metadata are never exposed to regular readers. Write in the Public Wiki tab first to make it public.
+                            </div>
+                          } @else {
+                            <div class="text-xs text-[#52525B]">
+                              Leave unchecked if regular members can read the Public Wiki while Secret Notes remain visible only to you and Trusted Players.
+                            </div>
+                          }
+                        </div>
+                        <input
+                          type="checkbox"
+                          name="pageIsPrivate"
+                          [ngModel]="pageIsPrivate() || isPublicWikiEmpty()"
+                          (ngModelChange)="pageIsPrivate.set($event)"
+                          [disabled]="isPublicWikiEmpty()"
+                          class="w-4 h-4 accent-[#DC2626] shrink-0 disabled:opacity-70"
+                        />
+                      </div>
 
-                  <!-- Editor Layer Tabs -->
-                  <div class="flex items-center border-t-[1.5px] border-x-[1.5px] border-[#18181B] bg-[#EAE4DC]">
-                    <button
-                      type="button"
-                      (click)="composerLayerTab.set('public')"
-                      [class]="
-                        composerLayerTab() === 'public'
-                          ? 'px-4 py-2.5 text-xs font-bold bg-[#1E40AF] text-white border-r-[1.5px] border-[#18181B] flex items-center gap-2 cursor-pointer'
-                          : 'px-4 py-2.5 text-xs font-bold bg-[#EAE4DC] text-[#18181B] hover:bg-white border-r-[1.5px] border-[#18181B] flex items-center gap-2 cursor-pointer'
-                      "
-                    >
-                      <app-icon name="globe" [size]="13" />
-                      <span>Public Wiki</span>
-                    </button>
+                      <!-- 2. Searchable Per-Page Edit Permissions -->
+                      <div class="p-5 bg-white border-[1.5px] border-[#18181B] space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                          <div class="space-y-0.5">
+                            <div class="flex items-center gap-1.5 text-xs font-bold text-[#18181B]">
+                              <app-icon name="users" [size]="14" />
+                              <span>Page Edit Permissions (Public Wiki &amp; Infobox)</span>
+                            </div>
+                            <p class="text-xs text-[#52525B]">
+                              Choose which World Members can edit this page's Public Wiki and Infobox. Only you (the World Owner) can edit Secret Notes or delete the page.
+                            </p>
+                          </div>
 
-                    <button
-                      type="button"
-                      (click)="composerLayerTab.set('secret')"
-                      [class]="
-                        composerLayerTab() === 'secret'
-                          ? 'px-4 py-2.5 text-xs font-bold bg-[#DC2626] text-white border-r-[1.5px] border-[#18181B] flex items-center gap-2 cursor-pointer'
-                          : 'px-4 py-2.5 text-xs font-bold bg-[#EAE4DC] text-[#DC2626] hover:bg-[#FEF2F2] border-r-[1.5px] border-[#18181B] flex items-center gap-2 cursor-pointer'
-                      "
-                    >
-                      <app-icon name="lock" [size]="13" />
-                      <span>Secret Notes</span>
-                      @if (!worldStore.isRichTextEmpty(pageSecretContent())) {
-                        <span class="px-1.5 py-0.2 bg-white text-[#DC2626] font-mono text-[10px] font-bold">
-                          HAS NOTES
-                        </span>
-                      }
-                    </button>
-                  </div>
+                          <label class="px-3 py-1.5 bg-[#EAE4DC] border border-[#18181B] flex items-center gap-2 cursor-pointer select-none shrink-0">
+                            <input
+                              type="checkbox"
+                              name="pageAllowAllMembersEdit"
+                              [ngModel]="pageAllowAllMembersEdit()"
+                              (ngModelChange)="pageAllowAllMembersEdit.set($event)"
+                              class="w-4 h-4 accent-[#1E40AF]"
+                            />
+                            <span class="text-xs font-bold text-[#18181B]">
+                              All World Members Can Edit
+                            </span>
+                          </label>
+                        </div>
 
-                  <!-- Active WYSIWYG Editor Surface -->
-                  @if (composerLayerTab() === 'public') {
-                    <app-folio-editor
-                      variant="public"
-                      [content]="pageContent()"
-                      (contentChange)="pageContent.set($event)"
-                      [wikiPages]="wikiLinkTargets()"
-                      [uploadHandler]="editorUploadHandler"
-                      placeholder="Write public wiki lore, headings, numbered lists, images/galleries, or right-click any phrase to link to another page..."
-                    />
-                  } @else {
-                    <app-folio-editor
-                      variant="secret"
-                      [content]="pageSecretContent()"
-                      (contentChange)="pageSecretContent.set($event)"
-                      [wikiPages]="wikiLinkTargets()"
-                      [uploadHandler]="editorUploadHandler"
-                      placeholder="Write private DM notes, hidden motives, plot twists, secret maps, or secret links (only visible to the DM and trusted players)..."
-                    />
+                        @if (!pageAllowAllMembersEdit()) {
+                          @if (worldStore.activeWorldMembers().length > 0) {
+                            <div class="space-y-3 pt-2 border-t border-[#D6D0C4]">
+                              <!-- Assigned Page Editors Summary Chips -->
+                              @if (assignedComposerEditors().length > 0) {
+                                <div class="p-3 bg-[#EFF6FF] border border-[#1E40AF] space-y-2">
+                                  <div class="flex items-center justify-between gap-2">
+                                    <span class="text-[11px] font-bold text-[#1E40AF] uppercase tracking-wider">
+                                      Assigned Page Editors ({{ assignedComposerEditors().length }})
+                                    </span>
+                                    <button
+                                      type="button"
+                                      (click)="pageEditorUserIds.set([])"
+                                      class="text-[11px] font-bold text-[#52525B] hover:text-[#DC2626] cursor-pointer"
+                                    >
+                                      Clear all
+                                    </button>
+                                  </div>
+                                  <div class="flex flex-wrap gap-1.5">
+                                    @for (editor of assignedComposerEditors(); track editor.id) {
+                                      <span class="px-2 py-1 bg-white border border-[#1E40AF] text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5">
+                                        <span>{{ editor.display_name || editor.username }}</span>
+                                        <span class="font-mono text-[11px] text-[#1E40AF]">&#64;{{ editor.username }}</span>
+                                        <button
+                                          type="button"
+                                          (click)="togglePageEditorMember(editor.id)"
+                                          class="text-[#52525B] hover:text-[#DC2626] cursor-pointer inline-flex items-center"
+                                          title="Remove editor permission"
+                                        >
+                                          <app-icon name="x" [size]="12" />
+                                        </button>
+                                      </span>
+                                    }
+                                  </div>
+                                </div>
+                              }
+
+                              <!-- Search & Role Filter Bar -->
+                              <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="input-group-tactile flex items-center px-2.5 bg-[#FAF8F5] flex-1 min-w-[220px]">
+                                  <app-icon name="search" [size]="13" class="text-[#52525B] shrink-0" />
+                                  <input
+                                    type="text"
+                                    [ngModel]="pageEditorSearchQuery()"
+                                    [ngModelOptions]="{ standalone: true }"
+                                    (ngModelChange)="onPageEditorSearchChange($event)"
+                                    (keydown)="onPageEditorSearchKeydown($event)"
+                                    placeholder="Filter members by @username or display name (↑/↓ + Enter)..."
+                                    class="w-full py-1.5 pl-2 text-xs text-[#18181B] bg-transparent focus:outline-none"
+                                  />
+                                  @if (pageEditorSearchQuery()) {
+                                    <button
+                                      type="button"
+                                      (click)="onPageEditorSearchChange('')"
+                                      class="text-[#52525B] hover:text-[#18181B] cursor-pointer shrink-0 inline-flex items-center"
+                                    >
+                                      <app-icon name="x" [size]="12" />
+                                    </button>
+                                  }
+                                </div>
+
+                                <!-- Role Filter Pills -->
+                                <div class="inline-flex border border-[#18181B] bg-[#EAE4DC] shrink-0">
+                                  <button
+                                    type="button"
+                                    (click)="pageEditorRoleFilter.set('all'); pageEditorHighlightIndex.set(0)"
+                                    [class]="
+                                      pageEditorRoleFilter() === 'all'
+                                        ? 'px-2.5 py-1.5 text-[11px] font-bold bg-[#18181B] text-[#FAF8F5] cursor-pointer'
+                                        : 'px-2.5 py-1.5 text-[11px] font-bold text-[#18181B] hover:bg-white cursor-pointer'
+                                    "
+                                  >
+                                    All ({{ worldStore.activeWorldMembers().length }})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    (click)="pageEditorRoleFilter.set('trusted'); pageEditorHighlightIndex.set(0)"
+                                    [class]="
+                                      pageEditorRoleFilter() === 'trusted'
+                                        ? 'px-2.5 py-1.5 text-[11px] font-bold bg-[#DC2626] text-white cursor-pointer'
+                                        : 'px-2.5 py-1.5 text-[11px] font-bold text-[#DC2626] hover:bg-[#FEF2F2] cursor-pointer'
+                                    "
+                                  >
+                                    Trusted
+                                  </button>
+                                  <button
+                                    type="button"
+                                    (click)="pageEditorRoleFilter.set('member'); pageEditorHighlightIndex.set(0)"
+                                    [class]="
+                                      pageEditorRoleFilter() === 'member'
+                                        ? 'px-2.5 py-1.5 text-[11px] font-bold bg-[#18181B] text-[#FAF8F5] cursor-pointer'
+                                        : 'px-2.5 py-1.5 text-[11px] font-bold text-[#18181B] hover:bg-white cursor-pointer'
+                                    "
+                                  >
+                                    Members
+                                  </button>
+                                </div>
+                              </div>
+
+                              <!-- Filtered Member Directory List -->
+                              <div class="border border-[#18181B] bg-[#FAF8F5] divide-y divide-[#D6D0C4] max-h-56 overflow-y-auto">
+                                @for (member of filteredComposerMembers(); track member.id; let idx = $index) {
+                                  <button
+                                    type="button"
+                                    (mouseenter)="pageEditorHighlightIndex.set(idx)"
+                                    (click)="togglePageEditorMember(member.id)"
+                                    [class]="
+                                      isPageEditorSelected(member.id)
+                                        ? 'w-full text-left px-3 py-2 bg-[#EFF6FF] hover:bg-[#DBEAFE] flex items-center justify-between gap-3 cursor-pointer transition'
+                                        : idx === pageEditorHighlightIndex() && pageEditorSearchQuery().trim()
+                                          ? 'w-full text-left px-3 py-2 bg-[#EAE4DC] flex items-center justify-between gap-3 cursor-pointer transition'
+                                          : 'w-full text-left px-3 py-2 bg-white hover:bg-[#EAE4DC]/60 flex items-center justify-between gap-3 cursor-pointer transition'
+                                    "
+                                  >
+                                    <div class="flex items-center gap-2.5 min-w-0 truncate">
+                                      <div
+                                        [class]="
+                                          worldStore.isTrustedMember(member.id)
+                                            ? 'w-7 h-7 border border-[#18181B] bg-[#DC2626] text-white font-display text-xs flex items-center justify-center shrink-0 overflow-hidden'
+                                            : 'w-7 h-7 border border-[#18181B] bg-[#1E40AF] text-white font-display text-xs flex items-center justify-center shrink-0 overflow-hidden'
+                                        "
+                                      >
+                                        @if (member.avatar_url) {
+                                          <img [src]="member.avatar_url" alt="" class="w-full h-full object-cover" />
+                                        } @else {
+                                          {{ (member.display_name || member.username).slice(0, 1).toUpperCase() }}
+                                        }
+                                      </div>
+                                      <div class="min-w-0 truncate">
+                                        <div class="flex items-center gap-1.5">
+                                          <span class="font-bold text-xs text-[#18181B] truncate">
+                                            {{ member.display_name || member.username }}
+                                          </span>
+                                          @if (worldStore.isTrustedMember(member.id)) {
+                                            <span class="px-1.5 py-0.2 bg-[#DC2626] text-white font-mono text-[9px] font-bold uppercase">
+                                              Trusted
+                                            </span>
+                                          } @else {
+                                            <span class="px-1.5 py-0.2 bg-[#EAE4DC] border border-[#18181B] text-[#18181B] font-mono text-[9px] font-bold uppercase">
+                                              Member
+                                            </span>
+                                          }
+                                        </div>
+                                        <span class="font-mono text-[11px] font-bold text-[#1E40AF] block truncate">
+                                          &#64;{{ member.username }}
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    <span
+                                      [class]="
+                                        isPageEditorSelected(member.id)
+                                          ? 'px-2.5 py-1 bg-[#1E40AF] text-white border border-[#18181B] font-mono font-bold text-[10px] uppercase inline-flex items-center gap-1 shrink-0'
+                                          : 'px-2.5 py-1 bg-white text-[#18181B] border border-[#18181B] font-mono font-bold text-[10px] uppercase inline-flex items-center gap-1 shrink-0'
+                                      "
+                                    >
+                                      <app-icon
+                                        [name]="isPageEditorSelected(member.id) ? 'check' : 'plus'"
+                                        [size]="10"
+                                      />
+                                      <span>{{ isPageEditorSelected(member.id) ? 'Can Edit' : 'Grant Edit' }}</span>
+                                    </span>
+                                  </button>
+                                } @empty {
+                                  <div class="p-4 text-center text-xs text-[#52525B]">
+                                    No world members match your filter.
+                                  </div>
+                                }
+                              </div>
+                            </div>
+                          } @else {
+                            <div class="text-xs text-[#52525B] pt-2 border-t border-[#D6D0C4]">
+                              No members in this world yet. You can invite players in
+                              <button
+                                type="button"
+                                (click)="openWorldSettings('members')"
+                                class="text-[#1E40AF] font-bold underline cursor-pointer"
+                              >
+                                World Settings &rarr; Members &amp; Roles
+                              </button>
+                              and assign them to edit specific pages.
+                            </div>
+                          }
+                        } @else {
+                          <div class="p-3 bg-[#EFF6FF] border border-[#1E40AF] text-xs text-[#1E40AF] font-semibold flex items-center gap-2">
+                            <app-icon name="users" [size]="13" />
+                            <span>
+                              Every member of {{ world.name }} can collaboratively edit this page's Public Wiki and Infobox.
+                            </span>
+                          </div>
+                        }
+                      </div>
+                    </div>
                   }
-                </div>
 
-                <!-- Entire Page Visibility Toggle -->
-                <div
-                  [class]="
-                    isPublicWikiEmpty()
-                      ? 'p-3.5 bg-[#FEF2F2] border-[1.5px] border-[#DC2626] flex items-center justify-between gap-3'
-                      : 'p-3.5 bg-[#EAE4DC] border border-[#18181B] flex items-center justify-between gap-3'
-                  "
-                >
-                  <div class="space-y-0.5">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span class="text-xs font-bold text-[#18181B]">
-                        Keep entire page Private (Hide from regular members &amp; public readers)
-                      </span>
-                      @if (isPublicWikiEmpty()) {
-                        <span class="px-1.5 py-0.5 bg-[#DC2626] text-white font-mono text-[10px] font-bold uppercase inline-flex items-center gap-1">
-                          <app-icon name="lock" [size]="10" />
-                          <span>AUTO-PRIVATE (EMPTY PUBLIC WIKI)</span>
-                        </span>
+                  <!-- Persistent Composer Footer Actions -->
+                  <div class="flex flex-wrap items-center justify-between gap-3 pt-4 border-t-2 border-[#18181B]">
+                    <div>
+                      @if (editingPageId() && worldStore.isActiveWorldOwner()) {
+                        @if (!isConfirmingDeletePage()) {
+                          <button
+                            type="button"
+                            (click)="isConfirmingDeletePage.set(true)"
+                            class="px-3 py-2 bg-white text-[#DC2626] hover:bg-[#FEF2F2] border-[1.5px] border-[#DC2626] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <app-icon name="x" [size]="13" />
+                            <span>Delete Page</span>
+                          </button>
+                        } @else {
+                          <div class="inline-flex flex-wrap items-center gap-2 p-2 bg-[#FEF2F2] border-[1.5px] border-[#DC2626]">
+                            <span class="text-xs font-bold text-[#DC2626]">
+                              Permanently delete this page?
+                            </span>
+                            <button
+                              type="button"
+                              (click)="onConfirmDeletePage()"
+                              [disabled]="isDeletingPage()"
+                              class="px-2.5 py-1 bg-[#DC2626] text-white border border-[#18181B] text-xs font-bold hover:opacity-90 cursor-pointer disabled:opacity-50"
+                            >
+                              {{ isDeletingPage() ? 'Deleting...' : 'Yes, Delete' }}
+                            </button>
+                            <button
+                              type="button"
+                              (click)="isConfirmingDeletePage.set(false)"
+                              [disabled]="isDeletingPage()"
+                              class="px-2.5 py-1 bg-white text-[#18181B] border border-[#18181B] text-xs font-bold hover:bg-[#EAE4DC] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        }
                       }
                     </div>
-                    @if (isPublicWikiEmpty()) {
-                      <div class="text-xs text-[#DC2626] font-semibold">
-                        Because the Public Wiki tab is empty, this page will automatically be saved as Private so its title and metadata are never exposed to regular readers. Write in the Public Wiki tab first to make it public.
-                      </div>
-                    } @else {
-                      <div class="text-xs text-[#52525B]">
-                        Leave unchecked if regular members can read the Public Wiki while Secret Notes remain visible only to you and Trusted Players.
-                      </div>
-                    }
-                  </div>
-                  <input
-                    type="checkbox"
-                    name="pageIsPrivate"
-                    [ngModel]="pageIsPrivate() || isPublicWikiEmpty()"
-                    (ngModelChange)="pageIsPrivate.set($event)"
-                    [disabled]="isPublicWikiEmpty()"
-                    class="w-4 h-4 accent-[#DC2626] shrink-0 disabled:opacity-70"
-                  />
-                </div>
 
-                <div class="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    (click)="isComposingPage.set(false)"
-                    class="btn-secondary"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    [disabled]="worldStore.isLoading()"
-                    class="btn-primary"
-                  >
-                    <app-icon name="check" [size]="14" />
-                    <span>{{ editingPageId() ? 'Save Page Changes' : 'Publish Page' }}</span>
-                  </button>
+                    <div class="flex items-center gap-2">
+                      <button
+                        type="button"
+                        (click)="isComposingPage.set(false)"
+                        class="btn-secondary"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        [disabled]="worldStore.isLoading()"
+                        class="btn-primary"
+                      >
+                        <app-icon name="check" [size]="14" />
+                        <span>{{ editingPageId() ? 'Save Page Changes' : 'Publish Page' }}</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </form>
             </section>
@@ -958,7 +1351,7 @@
               >
                 <!-- Compact Page Metadata Strip -->
                 <div class="bg-[#18181B] text-[#FAF8F5] px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#18181B]">
-                  <div class="flex items-center gap-2 text-xs">
+                  <div class="flex flex-wrap items-center gap-2 text-xs">
                     <span class="px-2 py-0.5 bg-[#1E40AF] text-white font-bold inline-flex items-center gap-1 uppercase">
                       <app-icon [name]="categoryIcon(page.category)" [size]="12" />
                       <span>{{ page.category }}</span>
@@ -971,9 +1364,36 @@
                     } @else {
                       <span class="text-zinc-400">Public Wiki</span>
                     }
+                    @if (page.allow_all_members_edit) {
+                      <span
+                        class="px-2 py-0.5 bg-zinc-800 text-amber-300 border border-zinc-600 font-mono text-[10px] font-bold uppercase inline-flex items-center gap-1"
+                        title="All World Members can edit this page's Public Wiki &amp; Infobox"
+                      >
+                        <app-icon name="users" [size]="11" />
+                        <span>All Members Can Edit</span>
+                      </span>
+                    } @else if (worldStore.activePageEditors().length > 0) {
+                      <span
+                        class="px-2 py-0.5 bg-zinc-800 text-amber-300 border border-zinc-600 font-mono text-[10px] font-bold uppercase inline-flex items-center gap-1"
+                        title="Assigned member editors can edit this page's Public Wiki &amp; Infobox"
+                      >
+                        <app-icon name="feather" [size]="11" />
+                        <span>
+                          {{ worldStore.activePageEditors().length }}
+                          {{ worldStore.activePageEditors().length === 1 ? 'Editor' : 'Editors' }}
+                        </span>
+                      </span>
+                    } @else if (worldStore.canEditActivePage() && !worldStore.isActiveWorldOwner()) {
+                      <span
+                        class="px-2 py-0.5 bg-zinc-800 text-amber-300 border border-zinc-600 font-mono text-[10px] font-bold uppercase inline-flex items-center gap-1"
+                      >
+                        <app-icon name="feather" [size]="11" />
+                        <span>Editor Access</span>
+                      </span>
+                    }
                   </div>
 
-                  <div class="flex items-center gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       (click)="copyPermalink('page')"
@@ -986,15 +1406,277 @@
                     @if (worldStore.isActiveWorldOwner()) {
                       <button
                         type="button"
+                        (click)="togglePagePermissionsPanel(page)"
+                        [class]="
+                          isManagingPagePermissions()
+                            ? 'px-2.5 py-0.5 bg-[#1E40AF] text-white border border-white text-xs font-bold cursor-pointer inline-flex items-center gap-1'
+                            : 'px-2.5 py-0.5 bg-zinc-800 text-zinc-200 border border-zinc-600 text-xs font-bold cursor-pointer hover:bg-zinc-700 inline-flex items-center gap-1'
+                        "
+                        title="Manage who can edit this page"
+                      >
+                        <app-icon name="users" [size]="12" />
+                        <span>Permissions</span>
+                      </button>
+                      <button
+                        type="button"
                         (click)="openEditPageComposer(page, activeLayerTab())"
                         class="px-2.5 py-0.5 bg-[#F59E0B] text-[#18181B] text-xs font-bold cursor-pointer hover:opacity-90 inline-flex items-center gap-1"
                       >
                         <app-icon name="feather" [size]="12" />
                         <span>Edit {{ activeLayerTab() === 'secret' ? 'Secret Notes' : 'Page' }}</span>
                       </button>
+                    } @else if (worldStore.canEditActivePage()) {
+                      <button
+                        type="button"
+                        (click)="openEditPageComposer(page, 'public')"
+                        class="px-2.5 py-0.5 bg-[#F59E0B] text-[#18181B] text-xs font-bold cursor-pointer hover:opacity-90 inline-flex items-center gap-1"
+                      >
+                        <app-icon name="feather" [size]="12" />
+                        <span>Edit Page</span>
+                      </button>
                     }
                   </div>
                 </div>
+
+                <!-- QUICK PER-PAGE PERMISSIONS PANEL (WORLD OWNER ONLY) -->
+                @if (isManagingPagePermissions() && worldStore.isActiveWorldOwner()) {
+                  <div class="p-4 sm:p-5 bg-[#EAE4DC] border-b-2 border-[#18181B] space-y-3.5">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div class="text-xs font-bold text-[#18181B] flex items-center gap-1.5 uppercase">
+                          <app-icon name="users" [size]="13" />
+                          <span>Edit Permissions for "{{ page.title }}"</span>
+                        </div>
+                        <p class="text-xs text-[#52525B]">
+                          Assigned editors can update this page's Public Wiki &amp; Infobox. Only you can edit Secret Notes or delete the page.
+                        </p>
+                      </div>
+
+                      <label class="px-3 py-1.5 bg-white border border-[#18181B] flex items-center gap-2 cursor-pointer select-none shrink-0">
+                        <input
+                          type="checkbox"
+                          [ngModel]="quickAllowAllMembersEdit()"
+                          (ngModelChange)="quickAllowAllMembersEdit.set($event)"
+                          class="w-4 h-4 accent-[#1E40AF]"
+                        />
+                        <span class="text-xs font-bold text-[#18181B]">
+                          All World Members Can Edit
+                        </span>
+                      </label>
+                    </div>
+
+                    @if (!quickAllowAllMembersEdit()) {
+                      @if (worldStore.activeWorldMembers().length > 0) {
+                        <div class="space-y-3 pt-2 border-t border-[#D6D0C4]">
+                          <!-- Assigned Editors Summary Chips -->
+                          @if (assignedQuickEditors().length > 0) {
+                            <div class="p-2.5 bg-[#EFF6FF] border border-[#1E40AF] space-y-1.5">
+                              <div class="flex items-center justify-between gap-2">
+                                <span class="text-[11px] font-bold text-[#1E40AF] uppercase tracking-wider">
+                                  Assigned Page Editors ({{ assignedQuickEditors().length }})
+                                </span>
+                                <button
+                                  type="button"
+                                  (click)="quickEditorUserIds.set([])"
+                                  class="text-[11px] font-bold text-[#52525B] hover:text-[#DC2626] cursor-pointer"
+                                >
+                                  Clear all
+                                </button>
+                              </div>
+                              <div class="flex flex-wrap gap-1.5">
+                                @for (editor of assignedQuickEditors(); track editor.id) {
+                                  <span class="px-2 py-0.5 bg-white border border-[#1E40AF] text-xs font-bold text-[#18181B] inline-flex items-center gap-1.5">
+                                    <span>{{ editor.display_name || editor.username }}</span>
+                                    <span class="font-mono text-[11px] text-[#1E40AF]">&#64;{{ editor.username }}</span>
+                                    <button
+                                      type="button"
+                                      (click)="toggleQuickEditorMember(editor.id)"
+                                      class="text-[#52525B] hover:text-[#DC2626] cursor-pointer inline-flex items-center"
+                                      title="Remove editor permission"
+                                    >
+                                      <app-icon name="x" [size]="12" />
+                                    </button>
+                                  </span>
+                                }
+                              </div>
+                            </div>
+                          }
+
+                          <!-- Search & Role Filter Bar -->
+                          <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="input-group-tactile flex items-center px-2.5 bg-white flex-1 min-w-[200px]">
+                              <app-icon name="search" [size]="13" class="text-[#52525B] shrink-0" />
+                              <input
+                                type="text"
+                                [ngModel]="quickEditorSearchQuery()"
+                                [ngModelOptions]="{ standalone: true }"
+                                (ngModelChange)="onQuickEditorSearchChange($event)"
+                                (keydown)="onQuickEditorSearchKeydown($event)"
+                                placeholder="Filter members by @username or display name (↑/↓ + Enter)..."
+                                class="w-full py-1.5 pl-2 text-xs text-[#18181B] bg-transparent focus:outline-none"
+                              />
+                              @if (quickEditorSearchQuery()) {
+                                <button
+                                  type="button"
+                                  (click)="onQuickEditorSearchChange('')"
+                                  class="text-[#52525B] hover:text-[#18181B] cursor-pointer shrink-0 inline-flex items-center"
+                                >
+                                  <app-icon name="x" [size]="12" />
+                                </button>
+                              }
+                            </div>
+
+                            <!-- Role Filter Pills -->
+                            <div class="inline-flex border border-[#18181B] bg-white shrink-0">
+                              <button
+                                type="button"
+                                (click)="quickEditorRoleFilter.set('all'); quickEditorHighlightIndex.set(0)"
+                                [class]="
+                                  quickEditorRoleFilter() === 'all'
+                                    ? 'px-2.5 py-1.5 text-[11px] font-bold bg-[#18181B] text-[#FAF8F5] cursor-pointer'
+                                    : 'px-2.5 py-1.5 text-[11px] font-bold text-[#18181B] hover:bg-[#EAE4DC] cursor-pointer'
+                                "
+                              >
+                                All ({{ worldStore.activeWorldMembers().length }})
+                              </button>
+                              <button
+                                type="button"
+                                (click)="quickEditorRoleFilter.set('trusted'); quickEditorHighlightIndex.set(0)"
+                                [class]="
+                                  quickEditorRoleFilter() === 'trusted'
+                                    ? 'px-2.5 py-1.5 text-[11px] font-bold bg-[#DC2626] text-white cursor-pointer'
+                                    : 'px-2.5 py-1.5 text-[11px] font-bold text-[#DC2626] hover:bg-[#FEF2F2] cursor-pointer'
+                                "
+                              >
+                                Trusted
+                              </button>
+                              <button
+                                type="button"
+                                (click)="quickEditorRoleFilter.set('member'); quickEditorHighlightIndex.set(0)"
+                                [class]="
+                                  quickEditorRoleFilter() === 'member'
+                                    ? 'px-2.5 py-1.5 text-[11px] font-bold bg-[#18181B] text-[#FAF8F5] cursor-pointer'
+                                    : 'px-2.5 py-1.5 text-[11px] font-bold text-[#18181B] hover:bg-[#EAE4DC] cursor-pointer'
+                                "
+                              >
+                                Members
+                              </button>
+                            </div>
+                          </div>
+
+                          <!-- Filtered Member Directory List -->
+                          <div class="border border-[#18181B] bg-white divide-y divide-[#D6D0C4] max-h-48 overflow-y-auto">
+                            @for (member of filteredQuickMembers(); track member.id; let idx = $index) {
+                              <button
+                                type="button"
+                                (mouseenter)="quickEditorHighlightIndex.set(idx)"
+                                (click)="toggleQuickEditorMember(member.id)"
+                                [class]="
+                                  isQuickEditorSelected(member.id)
+                                    ? 'w-full text-left px-3 py-2 bg-[#EFF6FF] hover:bg-[#DBEAFE] flex items-center justify-between gap-3 cursor-pointer transition'
+                                    : idx === quickEditorHighlightIndex() && quickEditorSearchQuery().trim()
+                                      ? 'w-full text-left px-3 py-2 bg-[#EAE4DC] flex items-center justify-between gap-3 cursor-pointer transition'
+                                      : 'w-full text-left px-3 py-2 bg-white hover:bg-[#FAF8F5] flex items-center justify-between gap-3 cursor-pointer transition'
+                                "
+                              >
+                                <div class="flex items-center gap-2.5 min-w-0 truncate">
+                                  <div
+                                    [class]="
+                                      worldStore.isTrustedMember(member.id)
+                                        ? 'w-6 h-6 border border-[#18181B] bg-[#DC2626] text-white font-display text-[11px] flex items-center justify-center shrink-0 overflow-hidden'
+                                        : 'w-6 h-6 border border-[#18181B] bg-[#1E40AF] text-white font-display text-[11px] flex items-center justify-center shrink-0 overflow-hidden'
+                                    "
+                                  >
+                                    @if (member.avatar_url) {
+                                      <img [src]="member.avatar_url" alt="" class="w-full h-full object-cover" />
+                                    } @else {
+                                      {{ (member.display_name || member.username).slice(0, 1).toUpperCase() }}
+                                    }
+                                  </div>
+                                  <div class="min-w-0 truncate">
+                                    <div class="flex items-center gap-1.5">
+                                      <span class="font-bold text-xs text-[#18181B] truncate">
+                                        {{ member.display_name || member.username }}
+                                      </span>
+                                      @if (worldStore.isTrustedMember(member.id)) {
+                                        <span class="px-1.5 py-0.2 bg-[#DC2626] text-white font-mono text-[9px] font-bold uppercase">
+                                          Trusted
+                                        </span>
+                                      } @else {
+                                        <span class="px-1.5 py-0.2 bg-[#EAE4DC] border border-[#18181B] text-[#18181B] font-mono text-[9px] font-bold uppercase">
+                                          Member
+                                        </span>
+                                      }
+                                    </div>
+                                    <span class="font-mono text-[11px] font-bold text-[#1E40AF] block truncate">
+                                      &#64;{{ member.username }}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <span
+                                  [class]="
+                                    isQuickEditorSelected(member.id)
+                                      ? 'px-2 py-0.5 bg-[#1E40AF] text-white border border-[#18181B] font-mono font-bold text-[10px] uppercase inline-flex items-center gap-1 shrink-0'
+                                      : 'px-2 py-0.5 bg-[#FAF8F5] text-[#18181B] border border-[#18181B] font-mono font-bold text-[10px] uppercase inline-flex items-center gap-1 shrink-0'
+                                  "
+                                >
+                                  <app-icon
+                                    [name]="isQuickEditorSelected(member.id) ? 'check' : 'plus'"
+                                    [size]="10"
+                                  />
+                                  <span>{{ isQuickEditorSelected(member.id) ? 'Can Edit' : 'Grant Edit' }}</span>
+                                </span>
+                              </button>
+                            } @empty {
+                              <div class="p-3 text-center text-xs text-[#52525B]">
+                                No world members match your filter.
+                              </div>
+                            }
+                          </div>
+                        </div>
+                      } @else {
+                        <div class="text-xs text-[#52525B] pt-2 border-t border-[#D6D0C4]">
+                          No members in {{ world.name }} yet. Invite players in
+                          <button
+                            type="button"
+                            (click)="openWorldSettings('members')"
+                            class="text-[#1E40AF] font-bold underline cursor-pointer"
+                          >
+                            World Settings &rarr; Members &amp; Roles
+                          </button>
+                          first.
+                        </div>
+                      }
+                    } @else {
+                      <div class="p-2.5 bg-[#EFF6FF] border border-[#1E40AF] text-xs text-[#1E40AF] font-semibold flex items-center gap-2">
+                        <app-icon name="users" [size]="13" />
+                        <span>
+                          Every member of {{ world.name }} can collaboratively edit this page's Public Wiki and Infobox.
+                        </span>
+                      </div>
+                    }
+
+                    <div class="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        (click)="isManagingPagePermissions.set(false)"
+                        class="px-3 py-1 bg-white text-[#18181B] border border-[#18181B] text-xs font-bold hover:bg-[#FAF8F5] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        (click)="onSaveQuickPagePermissions(page.id)"
+                        [disabled]="isSavingPagePermissions()"
+                        class="px-3 py-1 bg-[#1E40AF] text-white border border-[#18181B] text-xs font-bold hover:opacity-90 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
+                      >
+                        <app-icon name="check" [size]="12" />
+                        <span>{{ isSavingPagePermissions() ? 'Saving...' : 'Save Permissions' }}</span>
+                      </button>
+                    </div>
+                  </div>
+                }
 
                 <!-- Folio Sheet Header -->
                 <div class="px-6 sm:px-10 pt-6 sm:pt-8 pb-5 border-b-2 border-[#18181B]">
@@ -1121,7 +1803,7 @@
                     } @else {
                       <p class="font-wysiwyg text-sm italic text-[#52525B]">
                         No public lore has been written for {{ page.title }} yet.
-                        @if (worldStore.isActiveWorldOwner()) {
+                        @if (worldStore.canEditActivePage()) {
                           <button
                             type="button"
                             (click)="openEditPageComposer(page, 'public')"
@@ -1390,6 +2072,24 @@
                       />
                     </div>
 
+                    <div class="p-3.5 bg-[#EAE4DC] border border-[#18181B] flex items-center justify-between gap-3">
+                      <div>
+                        <div class="text-xs font-bold text-[#18181B]">
+                          Allow World Members to Create New Pages
+                        </div>
+                        <div class="text-xs text-[#52525B]">
+                          When enabled, any member of this World can create new Wiki Pages (and automatically gets edit permission on pages they create). You can also grant edit permission on specific existing pages anytime.
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        name="editAllowMemberPageCreation"
+                        [ngModel]="editAllowMemberPageCreation()"
+                        (ngModelChange)="editAllowMemberPageCreation.set($event)"
+                        class="w-4 h-4 accent-[#1E40AF] shrink-0"
+                      />
+                    </div>
+
                     <div class="flex justify-end gap-2 pt-2">
                       <button
                         type="button"
@@ -1447,9 +2147,33 @@
                         <span class="text-xs font-bold text-[#18181B]">Campaign Player</span>
                       </div>
                       <p class="text-[11px] text-[#52525B] leading-snug">
-                        Can access this world (even when Private) and read its <strong>Public Wiki</strong>. Cannot see Private Pages or Secret Notes.
+                        Can access this world (even when Private) and read its <strong>Public Wiki</strong>. Can edit pages assigned to them.
                       </p>
                     </div>
+                  </div>
+
+                  <!-- Member Page Creation Setting Toggle -->
+                  <div class="p-4 bg-[#EAE4DC]/70 border-[1.5px] border-[#18181B] flex flex-wrap items-center justify-between gap-3">
+                    <div class="space-y-0.5">
+                      <div class="text-xs font-bold text-[#18181B] flex items-center gap-1.5">
+                        <app-icon name="feather" [size]="13" />
+                        <span>Allow World Members to Create New Pages</span>
+                      </div>
+                      <p class="text-xs text-[#52525B]">
+                        Let members create their own pages in {{ world.name }} (they automatically get edit permission on pages they create). You can also grant edit access on any individual page using the <strong>Permissions</strong> button on that page.
+                      </p>
+                    </div>
+                    <label class="px-3 py-1.5 bg-white border border-[#18181B] flex items-center gap-2 cursor-pointer select-none shrink-0">
+                      <input
+                        type="checkbox"
+                        [ngModel]="editAllowMemberPageCreation()"
+                        (ngModelChange)="onToggleAllowMemberPageCreation($event)"
+                        class="w-4 h-4 accent-[#1E40AF]"
+                      />
+                      <span class="text-xs font-bold text-[#18181B]">
+                        {{ editAllowMemberPageCreation() ? 'Enabled' : 'Disabled' }}
+                      </span>
+                    </label>
                   </div>
 
                   <!-- Invite Link + Add Existing User Grid -->
@@ -1915,7 +2639,7 @@
                         Every campaign, character, organization, or custom note is a page organized by its category tag.
                       </p>
                     </div>
-                    @if (worldStore.isActiveWorldOwner()) {
+                    @if (worldStore.canCreatePagesInActiveWorld()) {
                       <button
                         type="button"
                         (click)="openNewPageComposer('Campaign')"
@@ -2075,7 +2799,7 @@
                       <p class="font-wysiwyg text-xs text-[#52525B]">
                         Click any category below to create your first page, or type your own category on the fly:
                       </p>
-                      @if (worldStore.isActiveWorldOwner()) {
+                      @if (worldStore.canCreatePagesInActiveWorld()) {
                         <div class="flex flex-wrap gap-2">
                           @for (cat of worldStore.availableCategories(); track cat) {
                             <button
