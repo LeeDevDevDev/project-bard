@@ -30,7 +30,12 @@
             {{ world.name }}
           </button>
         }
-        @if (worldStore.activePage(); as activePage) {
+        @if (isEditingWorld()) {
+          <span class="text-xs font-bold text-[#52525B]">/</span>
+          <span class="px-1.5 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-xs font-bold text-[#18181B]">
+            World Settings
+          </span>
+        } @else if (worldStore.activePage(); as activePage) {
           <span class="text-xs font-bold text-[#52525B]">/</span>
           <span class="px-1.5 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-xs font-bold text-[#18181B]">
             {{ activePage.category }}
@@ -161,13 +166,13 @@
             </div>
           </div>
 
-          <!-- World Overview Root Item -->
-          <div>
+          <!-- World Overview & Settings Root Items -->
+          <div class="space-y-1">
             <button
               type="button"
               (click)="showWorldOverview()"
               [class]="
-                !worldStore.activePageId() && !isComposingPage()
+                !worldStore.activePageId() && !isComposingPage() && !isEditingWorld()
                   ? 'w-full text-left px-3 py-2 text-xs font-bold border bg-[#18181B] text-[#FAF8F5] border-[#18181B] flex items-center justify-between cursor-pointer'
                   : 'w-full text-left px-3 py-2 text-xs font-bold border bg-white text-[#18181B] border-[#D6D0C4] hover:border-[#18181B] flex items-center justify-between cursor-pointer'
               "
@@ -178,6 +183,24 @@
               </span>
               <span class="text-[11px] font-mono opacity-75">ROOT</span>
             </button>
+
+            @if (worldStore.isActiveWorldOwner()) {
+              <button
+                type="button"
+                (click)="openWorldSettings('overview')"
+                [class]="
+                  isEditingWorld() && !isComposingPage()
+                    ? 'w-full text-left px-3 py-2 text-xs font-bold border bg-[#18181B] text-[#FAF8F5] border-[#18181B] flex items-center justify-between cursor-pointer'
+                    : 'w-full text-left px-3 py-2 text-xs font-bold border bg-white text-[#18181B] border-[#D6D0C4] hover:border-[#18181B] flex items-center justify-between cursor-pointer'
+                "
+              >
+                <span class="flex items-center gap-2">
+                  <app-icon name="settings" [size]="14" />
+                  <span>World Settings</span>
+                </span>
+                <span class="text-[11px] font-mono opacity-75">ADMIN</span>
+              </button>
+            }
           </div>
 
           <!-- Top 3 Recent Pages (Quick Access when not searching) -->
@@ -863,21 +886,42 @@
                 </div>
 
                 <!-- Entire Page Visibility Toggle -->
-                <div class="p-3 bg-[#EAE4DC] border border-[#18181B] flex items-center justify-between gap-3">
-                  <div>
-                    <div class="text-xs font-bold text-[#18181B]">
-                      Keep entire page Private (Hide even the Public Wiki tab from regular players)
+                <div
+                  [class]="
+                    isPublicWikiEmpty()
+                      ? 'p-3.5 bg-[#FEF2F2] border-[1.5px] border-[#DC2626] flex items-center justify-between gap-3'
+                      : 'p-3.5 bg-[#EAE4DC] border border-[#18181B] flex items-center justify-between gap-3'
+                  "
+                >
+                  <div class="space-y-0.5">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="text-xs font-bold text-[#18181B]">
+                        Keep entire page Private (Hide from regular members &amp; public readers)
+                      </span>
+                      @if (isPublicWikiEmpty()) {
+                        <span class="px-1.5 py-0.5 bg-[#DC2626] text-white font-mono text-[10px] font-bold uppercase inline-flex items-center gap-1">
+                          <app-icon name="lock" [size]="10" />
+                          <span>AUTO-PRIVATE (EMPTY PUBLIC WIKI)</span>
+                        </span>
+                      }
                     </div>
-                    <div class="text-xs text-[#52525B]">
-                      Leave unchecked if players can read the Public Wiki while Secret Notes stay hidden.
-                    </div>
+                    @if (isPublicWikiEmpty()) {
+                      <div class="text-xs text-[#DC2626] font-semibold">
+                        Because the Public Wiki tab is empty, this page will automatically be saved as Private so its title and metadata are never exposed to regular readers. Write in the Public Wiki tab first to make it public.
+                      </div>
+                    } @else {
+                      <div class="text-xs text-[#52525B]">
+                        Leave unchecked if regular members can read the Public Wiki while Secret Notes remain visible only to you and Trusted Players.
+                      </div>
+                    }
                   </div>
                   <input
                     type="checkbox"
                     name="pageIsPrivate"
-                    [ngModel]="pageIsPrivate()"
+                    [ngModel]="pageIsPrivate() || isPublicWikiEmpty()"
                     (ngModelChange)="pageIsPrivate.set($event)"
-                    class="w-4 h-4 accent-[#DC2626]"
+                    [disabled]="isPublicWikiEmpty()"
+                    class="w-4 h-4 accent-[#DC2626] shrink-0 disabled:opacity-70"
                   />
                 </div>
 
@@ -1188,9 +1232,466 @@
                 </aside>
               }
             </div>
+          } @else if (isEditingWorld()) {
+            <!-- ============================================================
+                 MODE 3: DEDICATED WORLD SETTINGS VIEW (OVERVIEW & MEMBERS TABS)
+                 ============================================================ -->
+            <section class="card-tactile bg-[#FAF8F5] overflow-hidden">
+              <!-- Dark Ink Settings Header -->
+              <div class="bg-[#18181B] text-[#FAF8F5] px-5 py-3 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#18181B]">
+                <div class="flex items-center gap-2.5 text-xs">
+                  <span class="px-2 py-0.5 bg-[#F59E0B] text-[#18181B] font-bold inline-flex items-center gap-1.5 uppercase">
+                    <app-icon name="settings" [size]="12" />
+                    <span>WORLD SETTINGS</span>
+                  </span>
+                  <span class="font-display text-sm text-[#FAF8F5]">{{ world.name }}</span>
+                </div>
+                <button
+                  type="button"
+                  (click)="closeWorldSettings()"
+                  class="px-2.5 py-1 bg-zinc-800 text-zinc-200 border border-zinc-600 text-xs font-bold cursor-pointer hover:bg-zinc-700 inline-flex items-center gap-1.5"
+                >
+                  <app-icon name="arrow-left" [size]="12" />
+                  <span>Back to World Overview</span>
+                </button>
+              </div>
+
+              <!-- Tactile Folder Tab Bar -->
+              <div class="flex items-center bg-[#EAE4DC] border-b-2 border-[#18181B] px-6 sm:px-10 pt-2.5 gap-1">
+                <button
+                  type="button"
+                  (click)="switchWorldSettingsTab('overview')"
+                  [class]="
+                    worldSettingsTab() === 'overview'
+                      ? 'px-4 py-2.5 text-xs font-bold bg-[#FAF8F5] text-[#1E40AF] border-x-[1.5px] border-t-[1.5px] border-[#18181B] -mb-[2px] pb-[12px] flex items-center gap-2 cursor-pointer'
+                      : 'px-4 py-2.5 text-xs font-bold text-[#52525B] hover:text-[#18181B] flex items-center gap-2 cursor-pointer'
+                  "
+                >
+                  <app-icon name="book-open" [size]="13" />
+                  <span>World Overview</span>
+                </button>
+
+                <button
+                  type="button"
+                  (click)="switchWorldSettingsTab('members')"
+                  [class]="
+                    worldSettingsTab() === 'members'
+                      ? 'px-4 py-2.5 text-xs font-bold bg-[#FAF8F5] text-[#1E40AF] border-x-[1.5px] border-t-[1.5px] border-[#18181B] -mb-[2px] pb-[12px] flex items-center gap-2 cursor-pointer'
+                      : 'px-4 py-2.5 text-xs font-bold text-[#52525B] hover:text-[#18181B] flex items-center gap-2 cursor-pointer'
+                  "
+                >
+                  <app-icon name="users" [size]="13" />
+                  <span>Members &amp; Roles</span>
+                  <span class="px-1.5 py-0.2 bg-[#18181B] text-[#FAF8F5] font-mono text-[10px]">
+                    {{ 1 + worldStore.activeWorldMembers().length }}
+                  </span>
+                </button>
+              </div>
+
+              <!-- TAB 1: WORLD OVERVIEW SETTINGS -->
+              @if (worldSettingsTab() === 'overview') {
+                <div class="p-6 sm:p-10">
+                  <form (ngSubmit)="onSaveWorldOverview()" class="space-y-5">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div class="sm:col-span-2">
+                        <label class="label-tactile">World Name</label>
+                        <input
+                          type="text"
+                          name="editName"
+                          required
+                          [ngModel]="editName()"
+                          (ngModelChange)="editName.set($event)"
+                          class="input-tactile"
+                        />
+                      </div>
+                      <div>
+                        <label class="label-tactile">System / Genre</label>
+                        <input
+                          type="text"
+                          name="editSystem"
+                          [ngModel]="editSystem()"
+                          (ngModelChange)="editSystem.set($event)"
+                          class="input-tactile"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label class="label-tactile">Tagline</label>
+                      <input
+                        type="text"
+                        name="editTagline"
+                        [ngModel]="editTagline()"
+                        (ngModelChange)="editTagline.set($event)"
+                        class="input-tactile"
+                      />
+                    </div>
+
+                    <div>
+                      <label class="label-tactile">World Overview</label>
+                      <app-folio-editor
+                        variant="public"
+                        [content]="editOverview()"
+                        (contentChange)="editOverview.set($event)"
+                        [wikiPages]="wikiLinkTargets()"
+                        [uploadHandler]="editorUploadHandler"
+                        placeholder="Write an overview of your world, add headings, images, or right-click to link to key pages..."
+                      />
+                    </div>
+
+                    <div class="p-3.5 bg-[#EAE4DC] border border-[#18181B] flex items-center justify-between gap-3">
+                      <div>
+                        <div class="text-xs font-bold text-[#18181B]">
+                          Public World Wiki
+                        </div>
+                        <div class="text-xs text-[#52525B]">
+                          Allow anyone with the link to read the Public Wiki of this World. Private pages and Secret Notes remain restricted to you and Trusted Players.
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        name="editIsPublic"
+                        [ngModel]="editIsPublic()"
+                        (ngModelChange)="editIsPublic.set($event)"
+                        class="w-4 h-4 accent-[#1E40AF] shrink-0"
+                      />
+                    </div>
+
+                    <div class="flex justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        (click)="closeWorldSettings()"
+                        class="btn-secondary"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        [disabled]="worldStore.isLoading()"
+                        class="btn-primary"
+                      >
+                        <app-icon name="check" [size]="14" />
+                        <span>Save Overview Changes</span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              } @else {
+                <!-- TAB 2: MEMBERS & ROLES MANAGEMENT -->
+                <div class="p-6 sm:p-10 space-y-6">
+                  <!-- Clearance / Role Legend -->
+                  <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div class="p-3.5 bg-[#EAE4DC]/60 border border-[#18181B] space-y-1">
+                      <div class="flex items-center gap-1.5">
+                        <span class="px-1.5 py-0.5 bg-[#F59E0B] border border-[#18181B] text-[#18181B] font-mono font-bold text-[10px] uppercase">
+                          OWNER
+                        </span>
+                        <span class="text-xs font-bold text-[#18181B]">Owner / DM</span>
+                      </div>
+                      <p class="text-[11px] text-[#52525B] leading-snug">
+                        Full control over the world, all pages, secret notes, and member roles.
+                      </p>
+                    </div>
+
+                    <div class="p-3.5 bg-[#FEF2F2] border border-[#DC2626] space-y-1">
+                      <div class="flex items-center gap-1.5">
+                        <span class="px-1.5 py-0.5 bg-[#DC2626] text-white font-mono font-bold text-[10px] uppercase inline-flex items-center gap-1">
+                          <app-icon name="lock" [size]="10" />
+                          <span>TRUSTED PLAYER</span>
+                        </span>
+                        <span class="text-xs font-bold text-[#18181B]">Secret Clearance</span>
+                      </div>
+                      <p class="text-[11px] text-[#52525B] leading-snug">
+                        Can read the Public Wiki plus all <strong>Private Pages</strong> and <strong>Secret Notes</strong> in this world.
+                      </p>
+                    </div>
+
+                    <div class="p-3.5 bg-white border border-[#18181B] space-y-1">
+                      <div class="flex items-center gap-1.5">
+                        <span class="px-1.5 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-[#18181B] font-mono font-bold text-[10px] uppercase">
+                          MEMBER
+                        </span>
+                        <span class="text-xs font-bold text-[#18181B]">Campaign Player</span>
+                      </div>
+                      <p class="text-[11px] text-[#52525B] leading-snug">
+                        Can access this world (even when Private) and read its <strong>Public Wiki</strong>. Cannot see Private Pages or Secret Notes.
+                      </p>
+                    </div>
+                  </div>
+
+                  <!-- Invite Link + Add Existing User Grid -->
+                  <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    <!-- 1. Shareable Invite Link Card -->
+                    <div class="p-5 bg-white border-[1.5px] border-[#18181B] space-y-3 flex flex-col justify-between">
+                      <div class="space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="font-display text-sm text-[#18181B] flex items-center gap-1.5">
+                            <app-icon name="link" [size]="14" />
+                            <span>SHAREABLE INVITE LINK</span>
+                          </span>
+                          <button
+                            type="button"
+                            (click)="onResetInviteLink()"
+                            [disabled]="isResettingInviteLink()"
+                            class="text-xs font-bold text-[#52525B] hover:text-[#DC2626] inline-flex items-center gap-1 cursor-pointer transition disabled:opacity-50"
+                            title="Reset invite link (invalidates previous link)"
+                          >
+                            <app-icon name="refresh-cw" [size]="12" />
+                            <span>{{ isResettingInviteLink() ? 'Resetting...' : 'Reset Link' }}</span>
+                          </button>
+                        </div>
+
+                        <p class="text-xs text-[#52525B] leading-relaxed">
+                          Send this reusable link to your players. Anyone who accepts joins as a <strong>Member</strong> (Public Wiki access), and you can upgrade their role to <strong>Trusted Player</strong> anytime below.
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        (click)="onCopyInviteLink()"
+                        class="w-full px-3.5 py-2.5 bg-[#FAF8F5] hover:bg-[#1E40AF] text-[#18181B] hover:text-white border-[1.5px] border-[#18181B] text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer shadow-[2px_2px_0px_#18181B]"
+                      >
+                        <app-icon [name]="hasCopiedInviteLink() ? 'check' : 'copy'" [size]="13" />
+                        <span>
+                          {{ hasCopiedInviteLink() ? 'Copied Invite Link to Clipboard!' : 'Copy Shareable Invite Link' }}
+                        </span>
+                      </button>
+                    </div>
+
+                    <!-- 2. Add Existing User by @username + Role Selector -->
+                    <div class="p-5 bg-white border-[1.5px] border-[#18181B] space-y-3">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="font-display text-sm text-[#18181B] flex items-center gap-1.5">
+                          <app-icon name="plus" [size]="14" />
+                          <span>ADD USER BY &#64;USERNAME</span>
+                        </span>
+
+                        <!-- Role Selector for New Member -->
+                        <div class="inline-flex border border-[#18181B] bg-[#EAE4DC]">
+                          <button
+                            type="button"
+                            (click)="newMemberRole.set('member')"
+                            [class]="
+                              newMemberRole() === 'member'
+                                ? 'px-2.5 py-1 text-[11px] font-bold bg-[#18181B] text-[#FAF8F5] cursor-pointer'
+                                : 'px-2.5 py-1 text-[11px] font-bold text-[#18181B] hover:bg-white cursor-pointer'
+                            "
+                          >
+                            Member
+                          </button>
+                          <button
+                            type="button"
+                            (click)="newMemberRole.set('trusted')"
+                            [class]="
+                              newMemberRole() === 'trusted'
+                                ? 'px-2.5 py-1 text-[11px] font-bold bg-[#DC2626] text-white cursor-pointer inline-flex items-center gap-1'
+                                : 'px-2.5 py-1 text-[11px] font-bold text-[#DC2626] hover:bg-[#FEF2F2] cursor-pointer inline-flex items-center gap-1'
+                            "
+                          >
+                            <app-icon name="lock" [size]="10" />
+                            <span>Trusted Player</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <p class="text-xs text-[#52525B]">
+                        Search by <code class="font-mono">&#64;username</code> or display name to add a player directly as a <strong>{{ newMemberRole() === 'trusted' ? 'Trusted Player' : 'Member' }}</strong>:
+                      </p>
+
+                      <div class="relative">
+                        <div class="input-group-tactile flex items-center px-2.5 bg-[#FAF8F5]">
+                          <app-icon name="search" [size]="13" class="text-[#52525B] shrink-0" />
+                          <input
+                            type="text"
+                            [ngModel]="memberSearchQuery()"
+                            (ngModelChange)="onMemberSearchChange($event)"
+                            (keydown)="onMemberSearchKeydown($event)"
+                            placeholder="Search @username or display name..."
+                            class="w-full py-2 pl-2 text-xs text-[#18181B] bg-transparent focus:outline-none"
+                          />
+                        </div>
+
+                        @if (isSearchingMembers()) {
+                          <div class="mt-1.5 p-2.5 bg-white border border-[#18181B] text-xs font-mono text-[#52525B] animate-pulse">
+                            Searching users...
+                          </div>
+                        } @else if (memberSearchResults().length > 0) {
+                          <div class="mt-1.5 bg-white border-2 border-[#18181B] divide-y divide-[#D6D0C4] shadow-[3px_3px_0px_#18181B] max-h-52 overflow-y-auto">
+                            @for (candidate of memberSearchResults(); track candidate.id; let idx = $index) {
+                              <button
+                                type="button"
+                                (click)="onAddMember(candidate)"
+                                [class]="
+                                  idx === memberHighlightIndex()
+                                    ? 'w-full text-left px-3 py-2 bg-[#1E40AF] text-white flex items-center justify-between gap-2 cursor-pointer'
+                                    : 'w-full text-left px-3 py-2 bg-white text-[#18181B] hover:bg-[#EAE4DC] flex items-center justify-between gap-2 cursor-pointer'
+                                "
+                              >
+                                <div class="min-w-0 truncate">
+                                  <span class="font-bold text-xs block truncate">
+                                    {{ candidate.display_name || candidate.username }}
+                                  </span>
+                                  <span
+                                    [class]="
+                                      idx === memberHighlightIndex()
+                                        ? 'font-mono text-[11px] text-amber-200 block truncate'
+                                        : 'font-mono text-[11px] text-[#1E40AF] block truncate'
+                                    "
+                                  >
+                                    &#64;{{ candidate.username }}
+                                  </span>
+                                </div>
+                                <span
+                                  [class]="
+                                    idx === memberHighlightIndex()
+                                      ? 'px-2 py-0.5 bg-white text-[#18181B] font-mono font-bold text-[10px] uppercase shrink-0'
+                                      : newMemberRole() === 'trusted'
+                                        ? 'px-2 py-0.5 bg-[#DC2626] text-white font-mono font-bold text-[10px] uppercase shrink-0'
+                                        : 'px-2 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-[#18181B] font-mono font-bold text-[10px] uppercase shrink-0'
+                                  "
+                                >
+                                  + Add {{ newMemberRole() === 'trusted' ? 'Trusted' : 'Member' }}
+                                </span>
+                              </button>
+                            }
+                          </div>
+                        } @else if (memberSearchQuery().trim().length >= 2) {
+                          <div class="mt-1.5 p-2.5 bg-white border border-dashed border-[#18181B] text-xs text-[#52525B]">
+                            No matching users found for "{{ memberSearchQuery() }}".
+                          </div>
+                        }
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Active World Members Directory & Role Controls -->
+                  <div class="border-[1.5px] border-[#18181B] bg-white overflow-hidden">
+                    <div class="bg-[#18181B] text-[#FAF8F5] px-4 py-2.5 font-display text-xs flex items-center justify-between">
+                      <span>WORLD ROSTER &amp; PERMISSIONS</span>
+                      <span class="font-mono text-zinc-300">
+                        {{ 1 + worldStore.activeWorldMembers().length }} total
+                      </span>
+                    </div>
+
+                    <div class="divide-y divide-[#D6D0C4] text-xs">
+                      <!-- Owner Row -->
+                      <div class="p-4 flex flex-wrap items-center justify-between gap-3 bg-[#FAF8F5]">
+                        <a
+                          [routerLink]="['/users', worldStore.worldOwnerUsername(world)]"
+                          class="flex items-center gap-3 min-w-0 group"
+                        >
+                          <div class="w-8 h-8 border border-[#18181B] bg-[#F59E0B] text-[#18181B] font-display text-xs flex items-center justify-center shrink-0 overflow-hidden">
+                            @if (world.owner?.avatar_url) {
+                              <img [src]="world.owner?.avatar_url" alt="" class="w-full h-full object-cover" />
+                            } @else {
+                              {{ (world.owner?.display_name || worldStore.worldOwnerUsername(world)).slice(0, 1).toUpperCase() }}
+                            }
+                          </div>
+                          <div class="min-w-0 truncate">
+                            <span class="font-bold text-[#18181B] group-hover:text-[#1E40AF] group-hover:underline block truncate">
+                              {{ world.owner?.display_name || (worldStore.isActiveWorldOwner() ? auth.displayName() : 'Chronicler') }}
+                            </span>
+                            <span class="font-mono font-bold text-[#52525B] text-[11px] block truncate">
+                              &#64;{{ worldStore.worldOwnerUsername(world) }}
+                            </span>
+                          </div>
+                        </a>
+
+                        <span class="px-2 py-1 bg-[#F59E0B] border border-[#18181B] text-[#18181B] font-mono font-bold text-[11px] uppercase">
+                          WORLD OWNER
+                        </span>
+                      </div>
+
+                      <!-- Member Rows with Role Switcher & Remove -->
+                      @for (member of worldStore.activeWorldMembers(); track member.id) {
+                        <div class="p-4 flex flex-wrap items-center justify-between gap-3">
+                          <a
+                            [routerLink]="['/users', member.username]"
+                            class="flex items-center gap-3 min-w-0 group"
+                          >
+                            <div
+                              [class]="
+                                worldStore.isTrustedMember(member.id)
+                                  ? 'w-8 h-8 border border-[#18181B] bg-[#DC2626] text-white font-display text-xs flex items-center justify-center shrink-0 overflow-hidden'
+                                  : 'w-8 h-8 border border-[#18181B] bg-[#1E40AF] text-white font-display text-xs flex items-center justify-center shrink-0 overflow-hidden'
+                              "
+                            >
+                              @if (member.avatar_url) {
+                                <img [src]="member.avatar_url" alt="" class="w-full h-full object-cover" />
+                              } @else {
+                                {{ (member.display_name || member.username).slice(0, 1).toUpperCase() }}
+                              }
+                            </div>
+                            <div class="min-w-0 truncate">
+                              <span class="font-bold text-[#18181B] group-hover:text-[#1E40AF] group-hover:underline block truncate">
+                                {{ member.display_name || member.username }}
+                              </span>
+                              <span class="font-mono font-bold text-[#1E40AF] text-[11px] block truncate">
+                                &#64;{{ member.username }}
+                              </span>
+                            </div>
+                          </a>
+
+                          <div class="flex flex-wrap items-center gap-2.5">
+                            <!-- Segmented Role Switcher -->
+                            <div class="inline-flex border border-[#18181B] bg-[#EAE4DC]">
+                              <button
+                                type="button"
+                                (click)="onChangeMemberRole(member.id, 'member')"
+                                [disabled]="updatingMemberRoleId() === member.id"
+                                [class]="
+                                  !worldStore.isTrustedMember(member.id)
+                                    ? 'px-2.5 py-1 text-[11px] font-bold bg-[#18181B] text-[#FAF8F5] cursor-pointer disabled:opacity-60'
+                                    : 'px-2.5 py-1 text-[11px] font-bold text-[#18181B] hover:bg-white cursor-pointer disabled:opacity-60'
+                                "
+                                title="Standard Member: Can read Public Wiki only"
+                              >
+                                Member
+                              </button>
+                              <button
+                                type="button"
+                                (click)="onChangeMemberRole(member.id, 'trusted')"
+                                [disabled]="updatingMemberRoleId() === member.id"
+                                [class]="
+                                  worldStore.isTrustedMember(member.id)
+                                    ? 'px-2.5 py-1 text-[11px] font-bold bg-[#DC2626] text-white cursor-pointer inline-flex items-center gap-1 disabled:opacity-60'
+                                    : 'px-2.5 py-1 text-[11px] font-bold text-[#DC2626] hover:bg-[#FEF2F2] cursor-pointer inline-flex items-center gap-1 disabled:opacity-60'
+                                "
+                                title="Trusted Player: Can read Private Pages &amp; Secret Notes"
+                              >
+                                <app-icon name="lock" [size]="10" />
+                                <span>Trusted Player</span>
+                              </button>
+                            </div>
+
+                            <!-- Remove Member Button -->
+                            <button
+                              type="button"
+                              (click)="onRemoveMember(member.id)"
+                              class="px-2.5 py-1 bg-white text-[#52525B] hover:bg-[#DC2626] hover:text-white border border-[#18181B] text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                              [attr.title]="'Remove @' + member.username + ' from world'"
+                            >
+                              <app-icon name="x" [size]="12" />
+                              <span>Remove</span>
+                            </button>
+                          </div>
+                        </div>
+                      } @empty {
+                        <div class="p-6 text-center text-[#52525B] space-y-1">
+                          <div class="font-bold text-[#18181B]">No members added yet.</div>
+                          <p class="text-xs">
+                            Copy the Shareable Invite Link above or search by <code class="font-mono">&#64;username</code> to invite players to {{ world.name }}.
+                          </p>
+                        </div>
+                      }
+                    </div>
+                  </div>
+                </div>
+              }
+            </section>
           } @else {
             <!-- ============================================================
-                 MODE 3: WORLD OVERVIEW & PAGES (WORLD DETAILS SHOWN HERE ONLY)
+                 MODE 4: WORLD OVERVIEW & PAGES (WORLD DETAILS SHOWN HERE ONLY)
                  ============================================================ -->
             <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
               <div class="xl:col-span-8 space-y-6">
@@ -1210,131 +1711,50 @@
                         <app-icon name="link" [size]="11" />
                         <span>Permalink</span>
                       </button>
-                      @if (worldStore.isActiveWorldOwner() && !isEditingWorld()) {
+                      @if (worldStore.isActiveWorldOwner()) {
                         <button
                           type="button"
-                          (click)="openWorldEditor()"
+                          (click)="openWorldSettings('overview')"
                           class="px-2.5 py-0.5 bg-[#F59E0B] text-[#18181B] text-xs font-bold cursor-pointer hover:opacity-90 inline-flex items-center gap-1"
                         >
-                          <app-icon name="feather" [size]="12" />
-                          <span>Edit Overview</span>
+                          <app-icon name="settings" [size]="12" />
+                          <span>World Settings</span>
                         </button>
                       }
                     </div>
                   </div>
 
                   <div class="p-6 sm:p-10">
-                    @if (isEditingWorld()) {
-                      <form (ngSubmit)="onSaveWorldOverview()" class="space-y-4">
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                          <div class="sm:col-span-2">
-                            <label class="label-tactile">World Name</label>
-                            <input
-                              type="text"
-                              name="editName"
-                              required
-                              [ngModel]="editName()"
-                              (ngModelChange)="editName.set($event)"
-                              class="input-tactile"
-                            />
-                          </div>
-                          <div>
-                            <label class="label-tactile">System / Genre</label>
-                            <input
-                              type="text"
-                              name="editSystem"
-                              [ngModel]="editSystem()"
-                              (ngModelChange)="editSystem.set($event)"
-                              class="input-tactile"
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <label class="label-tactile">Tagline</label>
-                          <input
-                            type="text"
-                            name="editTagline"
-                            [ngModel]="editTagline()"
-                            (ngModelChange)="editTagline.set($event)"
-                            class="input-tactile"
-                          />
-                        </div>
-
-                        <div>
-                          <label class="label-tactile">Overview</label>
-                          <app-folio-editor
-                            variant="public"
-                            [content]="editOverview()"
-                            (contentChange)="editOverview.set($event)"
-                            [wikiPages]="wikiLinkTargets()"
-                            [uploadHandler]="editorUploadHandler"
-                            placeholder="Write an overview of your world, add headings, images, or right-click to link to key pages..."
-                          />
-                        </div>
-
-                        <div class="p-3 bg-[#EAE4DC] border border-[#18181B] flex items-center justify-between">
-                          <span class="text-xs font-bold text-[#18181B]">
-                            Allow anyone to read the Public Wiki of this World
-                          </span>
-                          <input
-                            type="checkbox"
-                            name="editIsPublic"
-                            [ngModel]="editIsPublic()"
-                            (ngModelChange)="editIsPublic.set($event)"
-                            class="w-4 h-4 accent-[#1E40AF]"
-                          />
-                        </div>
-
-                        <div class="flex justify-end gap-2 pt-2">
-                          <button
-                            type="button"
-                            (click)="isEditingWorld.set(false)"
-                            class="btn-secondary"
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="submit"
-                            [disabled]="worldStore.isLoading()"
-                            class="btn-primary"
-                          >
-                            Save Changes
-                          </button>
-                        </div>
-                      </form>
-                    } @else {
-                      <div class="border-b-2 border-[#18181B] pb-5 mb-6">
-                        <h2 class="font-display text-3xl sm:text-4xl text-[#18181B]">
-                          {{ world.name }}
-                        </h2>
-                        @if (world.tagline) {
-                          <p class="font-wysiwyg text-base italic text-[#52525B] mt-1">
-                            {{ world.tagline }}
-                          </p>
-                        }
-                      </div>
-
-                      @if (!worldStore.isRichTextEmpty(world.overview)) {
-                        <div
-                          (click)="onProseClick($event)"
-                          [innerHTML]="renderRichHtml(world.overview)"
-                          class="folio-prose"
-                        ></div>
-                      } @else {
-                        <p class="font-wysiwyg text-sm italic text-[#52525B]">
-                          No overview has been written for {{ world.name }} yet.
-                          @if (worldStore.isActiveWorldOwner()) {
-                            <button
-                              type="button"
-                              (click)="openWorldEditor()"
-                              class="text-[#1E40AF] font-sans font-bold not-italic underline ml-1 cursor-pointer"
-                            >
-                              Write overview
-                            </button>
-                          }
+                    <div class="border-b-2 border-[#18181B] pb-5 mb-6">
+                      <h2 class="font-display text-3xl sm:text-4xl text-[#18181B]">
+                        {{ world.name }}
+                      </h2>
+                      @if (world.tagline) {
+                        <p class="font-wysiwyg text-base italic text-[#52525B] mt-1">
+                          {{ world.tagline }}
                         </p>
                       }
+                    </div>
+
+                    @if (!worldStore.isRichTextEmpty(world.overview)) {
+                      <div
+                        (click)="onProseClick($event)"
+                        [innerHTML]="renderRichHtml(world.overview)"
+                        class="folio-prose"
+                      ></div>
+                    } @else {
+                      <p class="font-wysiwyg text-sm italic text-[#52525B]">
+                        No overview has been written for {{ world.name }} yet.
+                        @if (worldStore.isActiveWorldOwner()) {
+                          <button
+                            type="button"
+                            (click)="openWorldSettings('overview')"
+                            class="text-[#1E40AF] font-sans font-bold not-italic underline ml-1 cursor-pointer"
+                          >
+                            Write overview
+                          </button>
+                        }
+                      </p>
                     }
                   </div>
                 </article>
@@ -1502,9 +1922,11 @@
                       {{
                         worldStore.isActiveWorldOwner()
                           ? 'OWNER'
-                          : worldStore.isActiveWorldMember()
-                            ? 'MEMBER'
-                            : 'READER'
+                          : worldStore.isActiveWorldTrustedMember()
+                            ? 'TRUSTED'
+                            : worldStore.isActiveWorldMember()
+                              ? 'MEMBER'
+                              : 'READER'
                       }}
                     </span>
                   </div>
@@ -1555,8 +1977,8 @@
                   </div>
                 </div>
 
-                <!-- WORLD MEMBERS CARD -->
-                <div class="card-tactile bg-[#FAF8F5] overflow-visible">
+                <!-- WORLD MEMBERS DIRECTORY CARD -->
+                <div class="card-tactile bg-[#FAF8F5] overflow-hidden">
                   <div class="bg-[#18181B] text-[#FAF8F5] px-4 py-2.5 font-display text-sm flex items-center justify-between">
                     <div class="flex items-center gap-2">
                       <app-icon name="users" [size]="15" />
@@ -1602,7 +2024,13 @@
                           [routerLink]="['/users', member.username]"
                           class="flex items-center gap-2.5 min-w-0 group flex-1"
                         >
-                          <div class="w-7 h-7 border border-[#18181B] bg-[#1E40AF] text-white font-display text-xs flex items-center justify-center shrink-0 overflow-hidden">
+                          <div
+                            [class]="
+                              worldStore.isTrustedMember(member.id)
+                                ? 'w-7 h-7 border border-[#18181B] bg-[#DC2626] text-white font-display text-xs flex items-center justify-center shrink-0 overflow-hidden'
+                                : 'w-7 h-7 border border-[#18181B] bg-[#1E40AF] text-white font-display text-xs flex items-center justify-center shrink-0 overflow-hidden'
+                            "
+                          >
                             @if (member.avatar_url) {
                               <img [src]="member.avatar_url" alt="" class="w-full h-full object-cover" />
                             } @else {
@@ -1619,161 +2047,40 @@
                           </div>
                         </a>
 
-                        <div class="flex items-center gap-1.5 shrink-0">
-                          <span class="px-1.5 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-[#18181B] font-mono font-bold text-[10px] uppercase">
+                        @if (worldStore.isTrustedMember(member.id)) {
+                          <span
+                            class="px-1.5 py-0.5 bg-[#DC2626] text-white font-mono font-bold text-[10px] uppercase shrink-0 inline-flex items-center gap-1"
+                            title="Trusted Player (Secret Notes &amp; Private Pages access)"
+                          >
+                            <app-icon name="lock" [size]="9" />
+                            <span>TRUSTED</span>
+                          </span>
+                        } @else {
+                          <span
+                            class="px-1.5 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-[#18181B] font-mono font-bold text-[10px] uppercase shrink-0"
+                            title="Member (Public Wiki access)"
+                          >
                             MEMBER
                           </span>
-                          @if (worldStore.isActiveWorldOwner()) {
-                            <button
-                              type="button"
-                              (click)="onRemoveMember(member.id)"
-                              class="p-1 text-[#52525B] hover:text-white hover:bg-[#DC2626] border border-transparent hover:border-[#18181B] transition cursor-pointer"
-                              [attr.title]="'Remove @' + member.username + ' from world'"
-                            >
-                              <app-icon name="x" [size]="12" />
-                            </button>
-                          }
-                        </div>
+                        }
                       </div>
                     } @empty {
-                      @if (!worldStore.isActiveWorldOwner()) {
-                        <div class="p-3 text-[#52525B] italic">
-                          No additional members added yet.
-                        </div>
-                      }
+                      <div class="p-3 text-[#52525B] italic">
+                        No additional members added yet.
+                      </div>
                     }
 
-                    <!-- Owner Add Member & Shareable Invite Link Controls (Collapsed by Default) -->
+                    <!-- Owner Route to World Settings -> Members Tab -->
                     @if (worldStore.isActiveWorldOwner()) {
                       <div class="p-3 bg-[#EAE4DC]/50">
-                        @if (!isAddingMember()) {
-                          <button
-                            type="button"
-                            (click)="toggleAddMemberPanel()"
-                            class="w-full px-3 py-2 bg-white border border-[#18181B] text-xs font-bold text-[#18181B] hover:bg-[#1E40AF] hover:text-white transition flex items-center justify-center gap-1.5 cursor-pointer shadow-[2px_2px_0px_#18181B]"
-                          >
-                            <app-icon name="plus" [size]="13" />
-                            <span>Invite / Add Member</span>
-                          </button>
-                        } @else {
-                          <div class="space-y-3">
-                            <!-- Drawer Header -->
-                            <div class="flex items-center justify-between pb-1.5 border-b border-[#D6D0C4]">
-                              <span class="text-[11px] font-bold uppercase tracking-wide text-[#18181B]">
-                                Invite or Add Member
-                              </span>
-                              <button
-                                type="button"
-                                (click)="toggleAddMemberPanel()"
-                                class="text-[11px] font-bold text-[#52525B] hover:text-[#18181B] inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <span>Close</span>
-                                <app-icon name="x" [size]="12" />
-                              </button>
-                            </div>
-
-                            <!-- 1. Reusable Invite Link Box -->
-                            <div class="p-2.5 bg-white border border-[#18181B] space-y-2">
-                              <div class="flex items-center justify-between gap-2">
-                                <span class="font-mono font-bold text-[10px] uppercase tracking-wider text-[#52525B] flex items-center gap-1">
-                                  <app-icon name="link" [size]="11" />
-                                  <span>Shareable Invite Link</span>
-                                </span>
-                                <button
-                                  type="button"
-                                  (click)="onResetInviteLink()"
-                                  [disabled]="isResettingInviteLink()"
-                                  class="text-[11px] font-bold text-[#52525B] hover:text-[#DC2626] inline-flex items-center gap-1 cursor-pointer transition disabled:opacity-50"
-                                  title="Reset invite link (invalidates previous link)"
-                                >
-                                  <app-icon name="refresh-cw" [size]="11" />
-                                  <span>{{ isResettingInviteLink() ? 'Resetting...' : 'Reset Link' }}</span>
-                                </button>
-                              </div>
-
-                              <button
-                                type="button"
-                                (click)="onCopyInviteLink()"
-                                class="w-full px-2.5 py-1.5 bg-[#FAF8F5] hover:bg-[#1E40AF] text-[#18181B] hover:text-white border border-[#18181B] text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-[2px_2px_0px_#18181B]"
-                              >
-                                <app-icon [name]="hasCopiedInviteLink() ? 'check' : 'copy'" [size]="12" />
-                                <span>
-                                  {{ hasCopiedInviteLink() ? 'Copied Invite Link!' : 'Copy Invite Link' }}
-                                </span>
-                              </button>
-
-                              <p class="text-[10px] text-[#52525B] leading-snug">
-                                Anyone with this link can view an invitation card and join (even if they need to create an account first).
-                              </p>
-                            </div>
-
-                            <!-- 2. Direct Search by @username -->
-                            <div class="space-y-1.5">
-                              <label class="font-mono font-bold text-[10px] uppercase tracking-wider text-[#52525B] block">
-                                Or Add Existing User by &#64;username
-                              </label>
-
-                              <div class="relative">
-                                <input
-                                  type="text"
-                                  [ngModel]="memberSearchQuery()"
-                                  (ngModelChange)="onMemberSearchChange($event)"
-                                  (keydown)="onMemberSearchKeydown($event)"
-                                  placeholder="Search @username..."
-                                  class="input-tactile w-full text-xs py-1.5 px-2.5 bg-white"
-                                />
-
-                                @if (isSearchingMembers()) {
-                                  <div class="mt-1.5 p-2.5 bg-white border border-[#18181B] text-xs font-mono text-[#52525B] animate-pulse">
-                                    Searching users...
-                                  </div>
-                                } @else if (memberSearchResults().length > 0) {
-                                  <div class="mt-1.5 bg-white border-2 border-[#18181B] divide-y divide-[#D6D0C4] shadow-[3px_3px_0px_#18181B] max-h-48 overflow-y-auto">
-                                    @for (candidate of memberSearchResults(); track candidate.id; let idx = $index) {
-                                      <button
-                                        type="button"
-                                        (click)="onAddMember(candidate)"
-                                        [class]="
-                                          idx === memberHighlightIndex()
-                                            ? 'w-full text-left px-2.5 py-2 bg-[#1E40AF] text-white flex items-center justify-between gap-2 cursor-pointer'
-                                            : 'w-full text-left px-2.5 py-2 bg-white text-[#18181B] hover:bg-[#EAE4DC] flex items-center justify-between gap-2 cursor-pointer'
-                                        "
-                                      >
-                                        <div class="min-w-0 truncate">
-                                          <span class="font-bold block truncate">
-                                            {{ candidate.display_name || candidate.username }}
-                                          </span>
-                                          <span
-                                            [class]="
-                                              idx === memberHighlightIndex()
-                                                ? 'font-mono text-[11px] text-amber-200 block truncate'
-                                                : 'font-mono text-[11px] text-[#1E40AF] block truncate'
-                                            "
-                                          >
-                                            &#64;{{ candidate.username }}
-                                          </span>
-                                        </div>
-                                        <span
-                                          [class]="
-                                            idx === memberHighlightIndex()
-                                              ? 'px-1.5 py-0.5 bg-white text-[#18181B] font-mono font-bold text-[10px] uppercase shrink-0'
-                                              : 'px-1.5 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-[#18181B] font-mono font-bold text-[10px] uppercase shrink-0'
-                                          "
-                                        >
-                                          + Add
-                                        </span>
-                                      </button>
-                                    }
-                                  </div>
-                                } @else if (memberSearchQuery().trim().length >= 2) {
-                                  <div class="mt-1.5 p-2.5 bg-white border border-dashed border-[#18181B] text-[11px] text-[#52525B]">
-                                    No matching users found for "{{ memberSearchQuery() }}".
-                                  </div>
-                                }
-                              </div>
-                            </div>
-                          </div>
-                        }
+                        <button
+                          type="button"
+                          (click)="openWorldSettings('members')"
+                          class="w-full px-3 py-2 bg-white border border-[#18181B] text-xs font-bold text-[#18181B] hover:bg-[#1E40AF] hover:text-white transition flex items-center justify-center gap-1.5 cursor-pointer shadow-[2px_2px_0px_#18181B]"
+                        >
+                          <app-icon name="settings" [size]="13" />
+                          <span>Manage Members &amp; Roles</span>
+                        </button>
                       </div>
                     } @else if (worldStore.isActiveWorldMember()) {
                       <div class="p-3 bg-[#EAE4DC]/50">
@@ -1792,7 +2099,7 @@
                               Leave {{ world.name }}?
                             </div>
                             <p class="text-[11px] text-[#52525B] leading-snug">
-                              You will be removed from the member list and lose access to member-shared private pages and secret notes.
+                              You will be removed from the member list and lose access to member-only content in this world.
                             </p>
                             <div class="flex items-center gap-2">
                               <button

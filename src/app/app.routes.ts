@@ -16,6 +16,17 @@ function worldFolioMatcher(segments: UrlSegment[]): UrlMatchResult | null {
     };
   }
 
+  // 1B. Legacy World Settings: /worlds/:worldId/settings
+  if (segments.length === 3 && segments[2].path === 'settings') {
+    return {
+      consumed: segments,
+      posParams: {
+        worldId: segments[1],
+        settingsMode: segments[2],
+      },
+    };
+  }
+
   // 2. GitHub-style World Overview: /worlds/:ownerParam/:worldId
   if (segments.length === 3 && segments[1].path !== 'pages') {
     return {
@@ -23,6 +34,18 @@ function worldFolioMatcher(segments: UrlSegment[]): UrlMatchResult | null {
       posParams: {
         ownerParam: segments[1],
         worldId: segments[2],
+      },
+    };
+  }
+
+  // 2B. GitHub-style World Settings: /worlds/:ownerParam/:worldId/settings
+  if (segments.length === 4 && segments[3].path === 'settings') {
+    return {
+      consumed: segments,
+      posParams: {
+        ownerParam: segments[1],
+        worldId: segments[2],
+        settingsMode: segments[3],
       },
     };
   }

@@ -36,12 +36,14 @@ export class WorldDetailComponent implements OnInit {
   readonly archiveSearch = signal('');
   readonly expandedCategories = signal<Set<string>>(new Set());
 
-  // World Members Add/Search State
+  // World Members Add/Search & Role State
   readonly isAddingMember = signal(false);
   readonly memberSearchQuery = signal('');
   readonly memberSearchResults = signal<UserProfile[]>([]);
   readonly isSearchingMembers = signal(false);
   readonly memberHighlightIndex = signal(0);
+  readonly newMemberRole = signal<'member' | 'trusted'>('member');
+  readonly updatingMemberRoleId = signal<string | null>(null);
 
   // Active reading tab on a Wiki Page ('public' = Public Wiki, 'secret' = Secret Notes)
   readonly activeLayerTab = signal<'public' | 'secret'>('public');
@@ -49,8 +51,9 @@ export class WorldDetailComponent implements OnInit {
   // Lightbox image preview state (when clicking any image in Infobox or Page Content)
   readonly lightboxImageUrl = signal<string | null>(null);
 
-  // Edit World Overview State
+  // World Settings View State (Overview tab & Members tab)
   readonly isEditingWorld = signal(false);
+  readonly worldSettingsTab = signal<'overview' | 'members'>('overview');
   readonly editName = signal('');
   readonly editTagline = signal('');
   readonly editSystem = signal('');
@@ -76,6 +79,14 @@ export class WorldDetailComponent implements OnInit {
   readonly infoboxLinkSearchQuery = signal('');
   readonly focusedInfoboxField = signal<{ secIdx: number; fieldIdx: number } | null>(null);
   readonly pageIsPrivate = signal(false);
+
+  /**
+   * True when the Public Wiki editor content is empty (only Secret Notes exist or nothing written yet).
+   * Pages with an empty Public Wiki are automatically kept private so their title/metadata isn't exposed.
+   */
+  readonly isPublicWikiEmpty = computed(() =>
+    this.worldStore.isRichTextEmpty(this.pageContent())
+  );
 
   /**
    * Bound upload handler passed into <app-folio-editor> for direct file uploads to Supabase Storage.
@@ -270,10 +281,22 @@ export class WorldDetailComponent implements OnInit {
   }
 
   async onAddMember(profile: UserProfile): Promise<void> {
+    const chosenRole = this.newMemberRole();
     this.memberSearchQuery.set('');
     this.memberSearchResults.set([]);
     this.isAddingMember.set(false);
-    await this.worldStore.addWorldMember(profile);
+    await this.worldStore.addWorldMember(profile, chosenRole);
+  }
+
+  async onChangeMemberRole(memberId: string, role: 'member' | 'trusted'): Promise<void> {
+    if (this.updatingMemberRoleId()) return;
+    const currentlyTrusted = this.worldStore.isTrustedMember(memberId);
+    if ((role === 'trusted' && currentlyTrusted) || (role === 'member' && !currentlyTrusted)) {
+      return;
+    }
+    this.updatingMemberRoleId.set(memberId);
+    await this.worldStore.updateWorldMemberRole(memberId, role);
+    this.updatingMemberRoleId.set(null);
   }
 
   async onRemoveMember(memberId: string): Promise<void> {
@@ -403,10 +426,18 @@ export class WorldDetailComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.route.queryParamMap.subscribe((qParams) => {
+      const tabParam = qParams.get('tab');
+      if (tabParam === 'members' || tabParam === 'overview') {
+        this.worldSettingsTab.set(tabParam);
+      }
+    });
+
     this.route.paramMap.subscribe(async (params) => {
       const ownerParam = params.get('ownerParam');
       const worldParam = params.get('worldId');
       const pageParam = params.get('pageId');
+      const isSettingsRoute = params.get('settingsMode') === 'settings';
       if (!worldParam) return;
 
       this.isComposingPage.set(false);
@@ -417,7 +448,7 @@ export class WorldDetailComponent implements OnInit {
 
       if (isDifferentWorld) {
         const prevWorldId = this.loadedWorldId;
-        await this.worldStore.loadWorldById(worldParam, pageParam, ownerParam);
+        await this.worldStore.loadWorldById(worldParam, isSettingsRoute ? null : pageParam, ownerParam);
         const nextWorldId = this.worldStore.activeWorld()?.id ?? null;
         if (nextWorldId !== prevWorldId) {
           this.expandedCategories.set(new Set());
@@ -426,27 +457,68 @@ export class WorldDetailComponent implements OnInit {
         }
         this.loadedWorldId = nextWorldId;
       } else {
-        await this.worldStore.selectPage(pageParam);
+        await this.worldStore.selectPage(isSettingsRoute ? null : pageParam);
       }
 
       // Auto-expand the category of the currently viewed page in the sidebar
       const currentPage = this.worldStore.activePage();
-      if (currentPage?.category) {
-        const catKey = currentPage.category.trim();
-        this.expandedCategories.update((prev) => {
-          if (prev.has(catKey)) return prev;
-          const next = new Set(prev);
-          next.add(catKey);
-          return next;
-        });
+      if (currentPage) {
+        if (currentPage.category) {
+          const catKey = currentPage.category.trim();
+          this.expandedCategories.update((prev) => {
+            if (prev.has(catKey)) return prev;
+            const next = new Set(prev);
+            next.add(catKey);
+            return next;
+          });
+        }
+        if (
+          this.worldStore.isRichTextEmpty(currentPage.content) &&
+          this.worldStore.hasSecretClearance() &&
+          this.hasActivePageSecretNotes()
+        ) {
+          this.activeLayerTab.set('secret');
+        }
       }
 
-      // Automatically normalize UUID or redirected URLs in the address bar to `/worlds/:username/:worldSlug`
       const activeWorld = this.worldStore.activeWorld();
       if (activeWorld) {
         const canonicalOwner = this.worldStore.worldOwnerUsername(activeWorld);
         const canonicalWorldSlug = this.worldStore.worldSlug(activeWorld);
         const activePage = this.worldStore.activePage();
+
+        if (isSettingsRoute) {
+          if (!this.worldStore.isActiveWorldOwner()) {
+            this.isEditingWorld.set(false);
+            this.router.navigate(this.worldStore.worldRouteCommands(activeWorld), {
+              replaceUrl: true,
+            });
+            return;
+          }
+
+          const tabParam = this.route.snapshot.queryParamMap.get('tab');
+          this.worldSettingsTab.set(tabParam === 'members' ? 'members' : 'overview');
+          this.editName.set(activeWorld.name);
+          this.editTagline.set(activeWorld.tagline);
+          this.editSystem.set(activeWorld.system);
+          this.editOverview.set(activeWorld.overview);
+          this.editIsPublic.set(activeWorld.is_public);
+          this.isEditingWorld.set(true);
+
+          if (ownerParam !== canonicalOwner || worldParam !== canonicalWorldSlug) {
+            this.router.navigate(
+              [...this.worldStore.worldRouteCommands(activeWorld), 'settings'],
+              {
+                replaceUrl: true,
+                queryParamsHandling: 'preserve',
+              }
+            );
+          }
+          return;
+        }
+
+        this.isEditingWorld.set(false);
+
         if (pageParam && activePage) {
           const canonicalPageSlug = this.worldStore.pageSlug(activePage);
           if (
@@ -659,6 +731,7 @@ export class WorldDetailComponent implements OnInit {
   showWorldOverview(): void {
     const activeWorld = this.worldStore.activeWorld();
     this.isComposingPage.set(false);
+    this.isEditingWorld.set(false);
     this.editingPageId.set(null);
     this.activeLayerTab.set('public');
     if (activeWorld) {
@@ -672,6 +745,7 @@ export class WorldDetailComponent implements OnInit {
     const activeWorld = this.worldStore.activeWorld();
     const targetPage = this.worldStore.resolvePageFromParam(pageIdOrSlug);
     this.isComposingPage.set(false);
+    this.isEditingWorld.set(false);
     this.editingPageId.set(null);
     this.activeLayerTab.set('public');
     if (activeWorld && targetPage) {
@@ -707,6 +781,7 @@ export class WorldDetailComponent implements OnInit {
   }
 
   openNewPageComposer(prefillCategory = 'Campaign', initialTab: 'public' | 'secret' = 'public'): void {
+    this.isEditingWorld.set(false);
     this.editingPageId.set(null);
     this.composerLayerTab.set(initialTab);
     this.pageTitle.set('');
@@ -725,6 +800,7 @@ export class WorldDetailComponent implements OnInit {
   }
 
   openEditPageComposer(page: WorldPageRecord, initialTab: 'public' | 'secret' = this.activeLayerTab()): void {
+    this.isEditingWorld.set(false);
     this.editingPageId.set(page.id);
     this.composerLayerTab.set(initialTab);
     this.pageTitle.set(page.title);
@@ -1247,15 +1323,42 @@ export class WorldDetailComponent implements OnInit {
     }
   }
 
-  openWorldEditor(): void {
+  openWorldSettings(tab: 'overview' | 'members' = 'overview'): void {
     const w = this.worldStore.activeWorld();
     if (!w) return;
+    this.isComposingPage.set(false);
     this.editName.set(w.name);
     this.editTagline.set(w.tagline);
     this.editSystem.set(w.system);
     this.editOverview.set(w.overview);
     this.editIsPublic.set(w.is_public);
+    this.worldSettingsTab.set(tab);
     this.isEditingWorld.set(true);
+    void this.router.navigate([...this.worldStore.worldRouteCommands(w), 'settings'], {
+      queryParams: tab === 'members' ? { tab: 'members' } : {},
+    });
+  }
+
+  switchWorldSettingsTab(tab: 'overview' | 'members'): void {
+    this.worldSettingsTab.set(tab);
+    const w = this.worldStore.activeWorld();
+    if (!w) return;
+    void this.router.navigate([...this.worldStore.worldRouteCommands(w), 'settings'], {
+      queryParams: tab === 'members' ? { tab: 'members' } : {},
+      replaceUrl: true,
+    });
+  }
+
+  closeWorldSettings(): void {
+    this.isEditingWorld.set(false);
+    const w = this.worldStore.activeWorld();
+    if (w) {
+      void this.router.navigate(this.worldStore.worldRouteCommands(w));
+    }
+  }
+
+  openWorldEditor(): void {
+    this.openWorldSettings('overview');
   }
 
   async onSaveWorldOverview(): Promise<void> {

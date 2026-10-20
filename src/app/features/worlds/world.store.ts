@@ -14,6 +14,7 @@ export interface WorldRecord {
   overview: string;
   is_public: boolean;
   member_ids?: string[];
+  trusted_member_ids?: string[];
   invite_token?: string;
   created_at: string;
   updated_at: string;
@@ -237,11 +238,26 @@ export class WorldStore extends SignalStore<WorldState> {
     const userId = this.auth.user()?.id;
     if (!userId || this.isActiveWorldOwner()) return false;
     const worldMemberIds = this.activeWorld()?.member_ids ?? [];
+    const trustedIds = this.activeWorld()?.trusted_member_ids ?? [];
     return (
       worldMemberIds.includes(userId) ||
+      trustedIds.includes(userId) ||
       this.activeWorldMembers().some((m) => m.id === userId)
     );
   });
+
+  readonly isActiveWorldTrustedMember = computed(() => {
+    const userId = this.auth.user()?.id;
+    if (!userId || this.isActiveWorldOwner()) return false;
+    const trustedIds = this.activeWorld()?.trusted_member_ids ?? [];
+    return trustedIds.includes(userId);
+  });
+
+  isTrustedMember(memberId: string | undefined | null): boolean {
+    if (!memberId) return false;
+    const trustedIds = this.activeWorld()?.trusted_member_ids ?? [];
+    return trustedIds.includes(memberId);
+  }
 
   readonly activePage = computed<WorldPageRecord | null>(() => {
     const pageId = this.activePageId();
@@ -258,7 +274,7 @@ export class WorldStore extends SignalStore<WorldState> {
   readonly hasSecretClearance = computed<boolean>(() => {
     return (
       this.isActiveWorldOwner() ||
-      this.isActiveWorldMember() ||
+      this.isActiveWorldTrustedMember() ||
       this.activePageSecrets().length > 0
     );
   });
@@ -1771,7 +1787,10 @@ export class WorldStore extends SignalStore<WorldState> {
     return true;
   }
 
-  async addWorldMember(member: UserProfile): Promise<boolean> {
+  async addWorldMember(
+    member: UserProfile,
+    role: 'member' | 'trusted' = 'member'
+  ): Promise<boolean> {
     const active = this.activeWorld();
     if (!active || !this.isActiveWorldOwner()) return false;
     if (member.id === active.owner_id) {
@@ -1789,35 +1808,133 @@ export class WorldStore extends SignalStore<WorldState> {
       a.display_name.localeCompare(b.display_name)
     );
     const nextMemberIds = nextMembers.map((m) => m.id);
+    const existingTrustedIds = active.trusted_member_ids ?? [];
+    const nextTrustedIds =
+      role === 'trusted'
+        ? Array.from(new Set([...existingTrustedIds, member.id]))
+        : existingTrustedIds;
 
     // 1. Optimistically update state immediately
     this.patchState(
       (s) => ({
         activeWorldMembers: nextMembers,
         activeWorld: s.activeWorld
-          ? { ...s.activeWorld, member_ids: nextMemberIds }
+          ? {
+              ...s.activeWorld,
+              member_ids: nextMemberIds,
+              trusted_member_ids: nextTrustedIds,
+            }
+          : null,
+        activeWorldPages:
+          role === 'trusted'
+            ? s.activeWorldPages.map((p) => ({
+                ...p,
+                trusted_user_ids: Array.from(
+                  new Set([...(p.trusted_user_ids ?? []), member.id])
+                ),
+              }))
+            : s.activeWorldPages,
+      }),
+      `Add World Member (@${member.username}, ${role})`
+    );
+
+    // 2. Persist on `worlds.member_ids` (and `trusted_member_ids` if trusted)
+    const updateRes = await this.supabase
+      .from('worlds')
+      .update({
+        member_ids: nextMemberIds,
+        trusted_member_ids: nextTrustedIds,
+      })
+      .eq('id', active.id);
+
+    if (updateRes.error && updateRes.error.message.includes('trusted_member_ids')) {
+      await this.supabase
+        .from('worlds')
+        .update({ member_ids: nextMemberIds })
+        .eq('id', active.id);
+    }
+
+    // 3. If added as a Trusted Player, sync `trusted_user_ids` across this world's pages & secrets
+    if (role === 'trusted') {
+      await this.syncMemberTrustedClearance(active.id, member.id, true);
+    }
+
+    const roleLabel = role === 'trusted' ? 'Trusted Player' : 'Member';
+    this.toast.info(
+      `Added ${member.display_name} (@${member.username}) to ${active.name} as ${roleLabel}.`
+    );
+    return true;
+  }
+
+  async updateWorldMemberRole(
+    memberId: string,
+    role: 'member' | 'trusted'
+  ): Promise<boolean> {
+    const active = this.activeWorld();
+    if (!active || !this.isActiveWorldOwner()) return false;
+
+    const targetMember = this.activeWorldMembers().find((m) => m.id === memberId);
+    const existingTrustedIds = active.trusted_member_ids ?? [];
+    const isCurrentlyTrusted = existingTrustedIds.includes(memberId);
+    const shouldBeTrusted = role === 'trusted';
+
+    if (isCurrentlyTrusted === shouldBeTrusted) return true;
+
+    const nextTrustedIds = shouldBeTrusted
+      ? Array.from(new Set([...existingTrustedIds, memberId]))
+      : existingTrustedIds.filter((id) => id !== memberId);
+
+    this.patchState(
+      (s) => ({
+        activeWorld: s.activeWorld
+          ? { ...s.activeWorld, trusted_member_ids: nextTrustedIds }
           : null,
         activeWorldPages: s.activeWorldPages.map((p) => ({
           ...p,
-          trusted_user_ids: Array.from(new Set([...(p.trusted_user_ids ?? []), member.id])),
+          trusted_user_ids: shouldBeTrusted
+            ? Array.from(new Set([...(p.trusted_user_ids ?? []), memberId]))
+            : (p.trusted_user_ids ?? []).filter((id) => id !== memberId),
         })),
       }),
-      `Add World Member (@${member.username})`
+      `Update Member Role (${memberId} -> ${role})`
     );
 
-    // 2. Persist on `worlds.member_ids`
-    await this.supabase
+    const { error } = await this.supabase
       .from('worlds')
-      .update({ member_ids: nextMemberIds })
+      .update({ trusted_member_ids: nextTrustedIds })
       .eq('id', active.id);
 
-    // 3. Sync `trusted_user_ids` across this world's pages & secrets
+    if (error && !error.message.includes('trusted_member_ids')) {
+      this.toast.error(error.message);
+      return false;
+    }
+
+    await this.syncMemberTrustedClearance(active.id, memberId, shouldBeTrusted);
+
+    if (targetMember) {
+      this.toast.info(
+        shouldBeTrusted
+          ? `Promoted @${targetMember.username} to Trusted Player (can view Secret Notes & private pages).`
+          : `Updated @${targetMember.username} to regular Member (Public Wiki only).`
+      );
+    }
+    return true;
+  }
+
+  private async syncMemberTrustedClearance(
+    worldId: string,
+    memberId: string,
+    grantClearance: boolean
+  ): Promise<void> {
     const pagesRes = await this.supabase
       .from('world_pages')
       .select('id, trusted_user_ids')
-      .eq('world_id', active.id);
+      .eq('world_id', worldId);
     for (const page of pagesRes.data ?? []) {
-      const updatedIds = Array.from(new Set([...(page.trusted_user_ids ?? []), member.id]));
+      const current = (page.trusted_user_ids ?? []) as string[];
+      const updatedIds = grantClearance
+        ? Array.from(new Set([...current, memberId]))
+        : current.filter((id) => id !== memberId);
       await this.supabase
         .from('world_pages')
         .update({ trusted_user_ids: updatedIds })
@@ -1827,17 +1944,17 @@ export class WorldStore extends SignalStore<WorldState> {
     const secretsRes = await this.supabase
       .from('world_page_secrets')
       .select('id, trusted_user_ids')
-      .eq('world_id', active.id);
+      .eq('world_id', worldId);
     for (const sec of secretsRes.data ?? []) {
-      const updatedIds = Array.from(new Set([...(sec.trusted_user_ids ?? []), member.id]));
+      const current = (sec.trusted_user_ids ?? []) as string[];
+      const updatedIds = grantClearance
+        ? Array.from(new Set([...current, memberId]))
+        : current.filter((id) => id !== memberId);
       await this.supabase
         .from('world_page_secrets')
         .update({ trusted_user_ids: updatedIds })
         .eq('id', sec.id);
     }
-
-    this.toast.info(`Added ${member.display_name} (@${member.username}) to ${active.name}.`);
-    return true;
   }
 
   async removeWorldMember(memberId: string): Promise<void> {
@@ -1847,12 +1964,17 @@ export class WorldStore extends SignalStore<WorldState> {
     const removed = this.activeWorldMembers().find((m) => m.id === memberId);
     const nextMembers = this.activeWorldMembers().filter((m) => m.id !== memberId);
     const nextMemberIds = nextMembers.map((m) => m.id);
+    const nextTrustedIds = (active.trusted_member_ids ?? []).filter((id) => id !== memberId);
 
     this.patchState(
       (s) => ({
         activeWorldMembers: nextMembers,
         activeWorld: s.activeWorld
-          ? { ...s.activeWorld, member_ids: nextMemberIds }
+          ? {
+              ...s.activeWorld,
+              member_ids: nextMemberIds,
+              trusted_member_ids: nextTrustedIds,
+            }
           : null,
         activeWorldPages: s.activeWorldPages.map((p) => ({
           ...p,
@@ -1862,34 +1984,22 @@ export class WorldStore extends SignalStore<WorldState> {
       `Remove World Member (${memberId})`
     );
 
-    await this.supabase
+    const updateRes = await this.supabase
       .from('worlds')
-      .update({ member_ids: nextMemberIds })
+      .update({
+        member_ids: nextMemberIds,
+        trusted_member_ids: nextTrustedIds,
+      })
       .eq('id', active.id);
 
-    const pagesRes = await this.supabase
-      .from('world_pages')
-      .select('id, trusted_user_ids')
-      .eq('world_id', active.id);
-    for (const page of pagesRes.data ?? []) {
-      const updatedIds = (page.trusted_user_ids ?? []).filter((id: string) => id !== memberId);
+    if (updateRes.error && updateRes.error.message.includes('trusted_member_ids')) {
       await this.supabase
-        .from('world_pages')
-        .update({ trusted_user_ids: updatedIds })
-        .eq('id', page.id);
+        .from('worlds')
+        .update({ member_ids: nextMemberIds })
+        .eq('id', active.id);
     }
 
-    const secretsRes = await this.supabase
-      .from('world_page_secrets')
-      .select('id, trusted_user_ids')
-      .eq('world_id', active.id);
-    for (const sec of secretsRes.data ?? []) {
-      const updatedIds = (sec.trusted_user_ids ?? []).filter((id: string) => id !== memberId);
-      await this.supabase
-        .from('world_page_secrets')
-        .update({ trusted_user_ids: updatedIds })
-        .eq('id', sec.id);
-    }
+    await this.syncMemberTrustedClearance(active.id, memberId, false);
 
     if (removed) {
       this.toast.info(`Removed @${removed.username} from ${active.name}.`);
@@ -1912,12 +2022,17 @@ export class WorldStore extends SignalStore<WorldState> {
 
     const nextMembers = this.activeWorldMembers().filter((m) => m.id !== userId);
     const nextMemberIds = (active.member_ids ?? []).filter((id) => id !== userId);
+    const nextTrustedIds = (active.trusted_member_ids ?? []).filter((id) => id !== userId);
 
     this.patchState(
       (s) => ({
         activeWorldMembers: nextMembers,
         activeWorld: s.activeWorld
-          ? { ...s.activeWorld, member_ids: nextMemberIds }
+          ? {
+              ...s.activeWorld,
+              member_ids: nextMemberIds,
+              trusted_member_ids: nextTrustedIds,
+            }
           : null,
         activeWorldPages: s.activeWorldPages.filter((p) => !p.is_private),
         activePageSecrets: [],
@@ -1955,7 +2070,10 @@ export class WorldStore extends SignalStore<WorldState> {
 
     this.patchState({ isLoading: true, error: null }, 'Create World Page');
 
-    const memberIds = this.activeWorldMembers().map((m) => m.id);
+    const trustedMemberIds = this.activeWorld()?.trusted_member_ids ?? [];
+    const effectiveIsPrivate = Boolean(
+      input.is_private || this.isRichTextEmpty(input.content)
+    );
 
     const basePayload = {
       world_id: input.worldId,
@@ -1965,8 +2083,8 @@ export class WorldStore extends SignalStore<WorldState> {
       category: cleanCategory,
       tags: input.tags,
       content: input.content.trim(),
-      is_private: input.is_private,
-      trusted_user_ids: memberIds,
+      is_private: effectiveIsPrivate,
+      trusted_user_ids: trustedMemberIds,
     };
 
     let { data, error } = await this.supabase
@@ -2004,7 +2122,7 @@ export class WorldStore extends SignalStore<WorldState> {
           creator_id: userId,
           heading: input.secretHeading?.trim() || 'Secret Notes',
           content: (input.secretContent ?? '').trim(),
-          trusted_user_ids: memberIds,
+          trusted_user_ids: trustedMemberIds,
         })
         .select('*')
         .single();
@@ -2074,7 +2192,10 @@ export class WorldStore extends SignalStore<WorldState> {
 
     this.patchState({ isLoading: true, error: null }, 'Update World Page');
 
-    const memberIds = this.activeWorldMembers().map((m) => m.id);
+    const trustedMemberIds = this.activeWorld()?.trusted_member_ids ?? [];
+    const effectiveIsPrivate = Boolean(
+      updates.is_private || this.isRichTextEmpty(updates.content)
+    );
 
     const baseUpdates = {
       title: updates.title.trim(),
@@ -2082,7 +2203,7 @@ export class WorldStore extends SignalStore<WorldState> {
       category: newCategory,
       tags: updates.tags,
       content: updates.content.trim(),
-      is_private: updates.is_private,
+      is_private: effectiveIsPrivate,
       updated_at: new Date().toISOString(),
     };
 
@@ -2120,7 +2241,7 @@ export class WorldStore extends SignalStore<WorldState> {
         if (existingSecret) {
           const { data: updatedSecret } = await this.supabase
             .from('world_page_secrets')
-            .update({ content: cleanSecret, trusted_user_ids: memberIds })
+            .update({ content: cleanSecret, trusted_user_ids: trustedMemberIds })
             .eq('id', existingSecret.id)
             .select('*')
             .single();
@@ -2136,7 +2257,7 @@ export class WorldStore extends SignalStore<WorldState> {
               creator_id: userId,
               heading: 'Secret Notes',
               content: cleanSecret,
-              trusted_user_ids: memberIds,
+              trusted_user_ids: trustedMemberIds,
             })
             .select('*')
             .single();
