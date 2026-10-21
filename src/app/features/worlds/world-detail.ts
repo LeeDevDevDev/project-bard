@@ -53,9 +53,9 @@ export class WorldDetailComponent implements OnInit {
   // Lightbox image preview state (when clicking any image in Infobox or Page Content)
   readonly lightboxImageUrl = signal<string | null>(null);
 
-  // World Settings View State (Overview tab & Members tab)
+  // World Settings View State (Overview tab, Members tab & Danger Zone tab)
   readonly isEditingWorld = signal(false);
-  readonly worldSettingsTab = signal<'overview' | 'members'>('overview');
+  readonly worldSettingsTab = signal<'overview' | 'members' | 'danger'>('overview');
   readonly editName = signal('');
   readonly editTagline = signal('');
   readonly editSystem = signal('');
@@ -68,7 +68,7 @@ export class WorldDetailComponent implements OnInit {
   // Page Composer State (Used for both Creating and Editing a Wiki Page / Note)
   readonly isComposingPage = signal(false);
   readonly editingPageId = signal<string | null>(null);
-  readonly composerSectionTab = signal<'content' | 'classification' | 'infobox' | 'permissions'>('content');
+  readonly composerSectionTab = signal<'content' | 'classification' | 'infobox' | 'permissions' | 'danger'>('content');
   readonly composerLayerTab = signal<'public' | 'secret'>('public');
   readonly pageTitle = signal('');
   readonly pageSubtitle = signal('');
@@ -529,7 +529,7 @@ export class WorldDetailComponent implements OnInit {
   ngOnInit(): void {
     this.route.queryParamMap.subscribe((qParams) => {
       const tabParam = qParams.get('tab');
-      if (tabParam === 'members' || tabParam === 'overview') {
+      if (tabParam === 'members' || tabParam === 'overview' || tabParam === 'danger') {
         this.worldSettingsTab.set(tabParam);
       }
     });
@@ -601,7 +601,9 @@ export class WorldDetailComponent implements OnInit {
           }
 
           const tabParam = this.route.snapshot.queryParamMap.get('tab');
-          this.worldSettingsTab.set(tabParam === 'members' ? 'members' : 'overview');
+          this.worldSettingsTab.set(
+            tabParam === 'members' || tabParam === 'danger' ? tabParam : 'overview'
+          );
           this.editName.set(activeWorld.name);
           this.editTagline.set(activeWorld.tagline);
           this.editSystem.set(activeWorld.system);
@@ -916,13 +918,17 @@ export class WorldDetailComponent implements OnInit {
   openEditPageComposer(
     page: WorldPageRecord,
     initialTab: 'public' | 'secret' = this.activeLayerTab(),
-    initialSection: 'content' | 'classification' | 'infobox' | 'permissions' = 'content'
+    initialSection: 'content' | 'classification' | 'infobox' | 'permissions' | 'danger' = 'content'
   ): void {
     const isOwner = this.worldStore.isActiveWorldOwner();
     this.isEditingWorld.set(false);
     this.isManagingPagePermissions.set(false);
     this.editingPageId.set(page.id);
-    this.composerSectionTab.set(!isOwner && initialSection === 'permissions' ? 'content' : initialSection);
+    this.composerSectionTab.set(
+      !isOwner && (initialSection === 'permissions' || initialSection === 'danger')
+        ? 'content'
+        : initialSection
+    );
     this.composerLayerTab.set(isOwner ? initialTab : 'public');
     this.pageTitle.set(page.title);
     this.pageSubtitle.set(page.subtitle);
@@ -1585,7 +1591,7 @@ export class WorldDetailComponent implements OnInit {
     }
   }
 
-  openWorldSettings(tab: 'overview' | 'members' = 'overview'): void {
+  openWorldSettings(tab: 'overview' | 'members' | 'danger' = 'overview'): void {
     const w = this.worldStore.activeWorld();
     if (!w) return;
     this.isComposingPage.set(false);
@@ -1599,17 +1605,17 @@ export class WorldDetailComponent implements OnInit {
     this.worldSettingsTab.set(tab);
     this.isEditingWorld.set(true);
     void this.router.navigate([...this.worldStore.worldRouteCommands(w), 'settings'], {
-      queryParams: tab === 'members' ? { tab: 'members' } : {},
+      queryParams: tab === 'overview' ? {} : { tab },
     });
   }
 
-  switchWorldSettingsTab(tab: 'overview' | 'members'): void {
+  switchWorldSettingsTab(tab: 'overview' | 'members' | 'danger'): void {
     this.worldSettingsTab.set(tab);
     this.isConfirmingDeleteWorld.set(false);
     const w = this.worldStore.activeWorld();
     if (!w) return;
     void this.router.navigate([...this.worldStore.worldRouteCommands(w), 'settings'], {
-      queryParams: tab === 'members' ? { tab: 'members' } : {},
+      queryParams: tab === 'overview' ? {} : { tab },
       replaceUrl: true,
     });
   }

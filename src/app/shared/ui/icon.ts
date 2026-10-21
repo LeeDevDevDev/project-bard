@@ -47,7 +47,7 @@ export type IconName =
 @Component({
   selector: 'app-icon',
   host: {
-    class: 'inline-flex items-center justify-center shrink-0',
+    class: 'inline-flex items-center justify-center shrink-0 pointer-events-none',
   },
   template: `
     <svg
