@@ -85,6 +85,8 @@ export class WorldDetailComponent implements OnInit {
   readonly infoboxLinkSearchQuery = signal('');
   readonly focusedInfoboxField = signal<{ secIdx: number; fieldIdx: number } | null>(null);
   readonly pageIsPrivate = signal(false);
+  readonly pageIsDraft = signal(false);
+  readonly isTogglingDraftStatus = signal(false);
   readonly pageAllowAllMembersEdit = signal(false);
   readonly pageEditorUserIds = signal<string[]>([]);
   readonly pageEditorSearchQuery = signal('');
@@ -174,10 +176,14 @@ export class WorldDetailComponent implements OnInit {
     this.worldStore.uploadMediaFile(file);
 
   /**
-   * Top 3 most recently updated/created pages in the active World for quick sidebar access.
+   * Top 3 most recently updated/created published pages in the active World for quick sidebar access.
+   * (Unpublished Drafts appear in their own dedicated DRAFTS list right above this.)
    */
   readonly recentPages = computed<WorldPageRecord[]>(() =>
-    this.worldStore.activeWorldPages().slice(0, 3)
+    this.worldStore
+      .activeWorldPages()
+      .filter((p) => !p.is_draft)
+      .slice(0, 3)
   );
 
   /**
@@ -906,6 +912,7 @@ export class WorldDetailComponent implements OnInit {
     this.pageInfobox.set([]);
     this.activeInfoboxLinkPicker.set(null);
     this.pageIsPrivate.set(false);
+    this.pageIsDraft.set(false);
     this.pageAllowAllMembersEdit.set(false);
     this.pageEditorUserIds.set([]);
     this.pageEditorSearchQuery.set('');
@@ -953,6 +960,7 @@ export class WorldDetailComponent implements OnInit {
     );
     this.activeInfoboxLinkPicker.set(null);
     this.pageIsPrivate.set(page.is_private);
+    this.pageIsDraft.set(Boolean(page.is_draft));
     this.pageAllowAllMembersEdit.set(Boolean(page.allow_all_members_edit));
     this.pageEditorUserIds.set([...(page.editor_user_ids ?? [])]);
     this.pageEditorSearchQuery.set('');
@@ -1505,9 +1513,20 @@ export class WorldDetailComponent implements OnInit {
     }
   }
 
-  async onSavePageSubmit(): Promise<void> {
+  async onTogglePageDraftStatus(page: WorldPageRecord, nextIsDraft: boolean): Promise<void> {
+    if (this.isTogglingDraftStatus() || !this.worldStore.isActiveWorldOwner()) return;
+    this.isTogglingDraftStatus.set(true);
+    await this.worldStore.setPageDraftStatus(page.id, nextIsDraft);
+    this.isTogglingDraftStatus.set(false);
+  }
+
+  async onSavePageSubmit(saveAsDraft?: boolean): Promise<void> {
     const w = this.worldStore.activeWorld();
     if (!w) return;
+
+    const targetIsDraft =
+      saveAsDraft !== undefined ? saveAsDraft : this.pageIsDraft();
+    this.pageIsDraft.set(targetIsDraft);
 
     this.commitDraftTag();
     const parsedTags = this.pageTags();
@@ -1551,6 +1570,7 @@ export class WorldDetailComponent implements OnInit {
         content: this.pageContent(),
         infobox: cleanedInfobox,
         is_private: this.pageIsPrivate(),
+        is_draft: targetIsDraft,
         editor_user_ids: this.pageEditorUserIds(),
         allow_all_members_edit: this.pageAllowAllMembersEdit(),
         secretContent: this.pageSecretContent(),
@@ -1577,6 +1597,7 @@ export class WorldDetailComponent implements OnInit {
         content: this.pageContent(),
         infobox: cleanedInfobox,
         is_private: this.pageIsPrivate(),
+        is_draft: targetIsDraft,
         editor_user_ids: this.pageEditorUserIds(),
         allow_all_members_edit: this.pageAllowAllMembersEdit(),
         secretHeading: 'Secret Notes',

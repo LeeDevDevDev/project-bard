@@ -203,6 +203,56 @@
             }
           </div>
 
+          <!-- Unpublished Draft Pages (Strictly Owner-Only Quick Access) -->
+          @if (worldStore.isActiveWorldOwner() && !archiveSearch().trim() && worldStore.draftPages().length > 0) {
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-1.5">
+                <div class="flex items-center gap-1.5 text-xs font-bold text-[#18181B]">
+                  <app-icon name="file-text" [size]="12" />
+                  <span>DRAFTS</span>
+                </div>
+                <span class="px-1.5 py-0.2 bg-[#F59E0B] border border-[#18181B] text-[#18181B] text-[10px] font-mono font-bold">
+                  {{ worldStore.draftPages().length }} unpublished
+                </span>
+              </div>
+              <div class="space-y-1">
+                @for (dp of worldStore.draftPages(); track dp.id) {
+                  <button
+                    type="button"
+                    (click)="openPage(dp.id)"
+                    [class]="
+                      worldStore.activePageId() === dp.id && !isComposingPage()
+                        ? 'w-full text-left px-2.5 py-1.5 text-xs font-bold border bg-[#1E40AF] text-white border-[#18181B] flex items-center justify-between gap-2 cursor-pointer'
+                        : 'w-full text-left px-2.5 py-1.5 text-xs font-semibold border border-dashed bg-[#FEF3C7]/40 text-[#18181B] border-[#18181B] hover:bg-[#FEF3C7]/80 flex items-center justify-between gap-2 cursor-pointer'
+                    "
+                  >
+                    <span class="truncate">{{ dp.title }}</span>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <span
+                        [class]="
+                          worldStore.activePageId() === dp.id && !isComposingPage()
+                            ? 'px-1.5 py-0.2 bg-[#F59E0B] text-[#18181B] text-[9px] font-mono font-bold uppercase'
+                            : 'px-1.5 py-0.2 bg-[#F59E0B] border border-[#18181B] text-[#18181B] text-[9px] font-mono font-bold uppercase'
+                        "
+                      >
+                        DRAFT
+                      </span>
+                      <span
+                        [class]="
+                          worldStore.activePageId() === dp.id && !isComposingPage()
+                            ? 'px-1.5 py-0.2 bg-white/20 text-white text-[10px] font-mono uppercase'
+                            : 'px-1.5 py-0.2 bg-[#EAE4DC] text-[#52525B] text-[10px] font-mono uppercase'
+                        "
+                      >
+                        {{ dp.category }}
+                      </span>
+                    </div>
+                  </button>
+                }
+              </div>
+            </div>
+          }
+
           <!-- Top 3 Recent Pages (Quick Access when not searching) -->
           @if (!archiveSearch().trim() && recentPages().length > 0) {
             <div class="space-y-1.5">
@@ -334,6 +384,18 @@
                                   ...
                                 </span>
                               }
+                              @if (p.is_draft) {
+                                <span
+                                  [class]="
+                                    worldStore.activePageId() === p.id && !isComposingPage()
+                                      ? 'px-1.5 py-0.2 bg-[#F59E0B] text-[#18181B] text-[9px] font-mono font-bold uppercase shrink-0'
+                                      : 'px-1.5 py-0.2 bg-[#F59E0B] border border-[#18181B] text-[#18181B] text-[9px] font-mono font-bold uppercase shrink-0'
+                                  "
+                                  title="Unpublished Draft (visible only to you)"
+                                >
+                                  DRAFT
+                                </span>
+                              }
                               @if (p.is_private) {
                                 <span
                                   [class]="
@@ -408,6 +470,11 @@
                   <span class="font-display text-sm">
                     {{ editingPageId() ? 'EDIT WIKI PAGE / NOTE' : 'NEW WIKI PAGE / NOTE IN ' + world.name.toUpperCase() }}
                   </span>
+                  @if (editingPageId() && pageIsDraft()) {
+                    <span class="px-2 py-0.5 bg-[#F59E0B] text-[#18181B] border border-[#18181B] font-mono text-[10px] font-bold uppercase">
+                      Draft • Unpublished
+                    </span>
+                  }
                   @if (!worldStore.isActiveWorldOwner()) {
                     <span class="px-2 py-0.5 bg-white text-[#1E40AF] font-mono text-[10px] font-bold uppercase">
                       Member Editor
@@ -529,6 +596,11 @@
                       } @else if (pageEditorUserIds().length > 0) {
                         <span class="px-1.5 py-0.2 bg-[#1E40AF] text-white font-mono text-[10px] font-bold">
                           {{ pageEditorUserIds().length }}
+                        </span>
+                      }
+                      @if (pageIsDraft()) {
+                        <span class="px-1.5 py-0.2 bg-[#F59E0B] text-[#18181B] font-mono text-[10px] font-bold uppercase">
+                          Draft
                         </span>
                       }
                       @if (pageIsPrivate() || isPublicWikiEmpty()) {
@@ -1031,6 +1103,39 @@
                   <!-- TAB 4: PERMISSIONS & ACCESS (WORLD OWNER ONLY) -->
                   @if (composerSectionTab() === 'permissions' && worldStore.isActiveWorldOwner()) {
                     <div class="space-y-5">
+                      <!-- 0. Draft / Publication Status Toggle -->
+                      <div
+                        [class]="
+                          pageIsDraft()
+                            ? 'p-4 bg-[#FEF3C7]/70 border-[1.5px] border-[#18181B] flex items-center justify-between gap-3'
+                            : 'p-4 bg-[#EAE4DC] border-[1.5px] border-[#18181B] flex items-center justify-between gap-3'
+                        "
+                      >
+                        <div class="space-y-0.5">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-xs font-bold text-[#18181B]">
+                              Keep in Drafts (Unpublished &mdash; Waiting in the Wings)
+                            </span>
+                            @if (pageIsDraft()) {
+                              <span class="px-1.5 py-0.5 bg-[#F59E0B] border border-[#18181B] text-[#18181B] font-mono text-[10px] font-bold uppercase inline-flex items-center gap-1">
+                                <app-icon name="file-text" [size]="10" />
+                                <span>OWNER-ONLY DRAFT</span>
+                              </span>
+                            }
+                          </div>
+                          <div class="text-xs text-[#52525B]">
+                            When saved as a Draft, this page is strictly visible <strong>only to you</strong> (hidden from public readers, regular members, and even Trusted Players) until you publish it.
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          name="pageIsDraft"
+                          [ngModel]="pageIsDraft()"
+                          (ngModelChange)="pageIsDraft.set($event)"
+                          class="w-4 h-4 accent-[#F59E0B] shrink-0"
+                        />
+                      </div>
+
                       <!-- 1. Entire Page Visibility Toggle -->
                       <div
                         [class]="
@@ -1353,22 +1458,68 @@
 
                   <!-- Persistent Composer Footer Actions -->
                   @if (composerSectionTab() !== 'danger') {
-                    <div class="flex flex-wrap items-center justify-end gap-2 pt-4 border-t-2 border-[#18181B]">
-                      <button
-                        type="button"
-                        (click)="isComposingPage.set(false)"
-                        class="btn-secondary"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        [disabled]="worldStore.isLoading()"
-                        class="btn-primary"
-                      >
-                        <app-icon name="check" [size]="14" />
-                        <span>{{ editingPageId() ? 'Save Page Changes' : 'Publish Page' }}</span>
-                      </button>
+                    <div class="flex flex-wrap items-center justify-between gap-3 pt-4 border-t-2 border-[#18181B]">
+                      <div class="text-xs text-[#52525B]">
+                        @if (worldStore.isActiveWorldOwner()) {
+                          @if (pageIsDraft()) {
+                            <span class="inline-flex items-center gap-1.5 font-semibold text-[#18181B]">
+                              <span class="px-1.5 py-0.5 bg-[#F59E0B] border border-[#18181B] font-mono text-[10px] font-bold uppercase">
+                                DRAFT
+                              </span>
+                              <span>Visible only to you until published.</span>
+                            </span>
+                          } @else {
+                            <span>Save as a Draft to keep this page waiting in the wings until you're ready to reveal it.</span>
+                          }
+                        }
+                      </div>
+
+                      <div class="flex flex-wrap items-center gap-2 ml-auto">
+                        <button
+                          type="button"
+                          (click)="isComposingPage.set(false)"
+                          class="btn-secondary"
+                        >
+                          Cancel
+                        </button>
+
+                        @if (worldStore.isActiveWorldOwner()) {
+                          <button
+                            type="button"
+                            (click)="onSavePageSubmit(true)"
+                            [disabled]="worldStore.isLoading()"
+                            class="btn-secondary !bg-[#FEF3C7] hover:!bg-[#F59E0B] !text-[#18181B] shadow-[2px_2px_0px_#18181B] cursor-pointer"
+                            title="Save as an Owner-only Draft without publishing to players"
+                          >
+                            <app-icon name="file-text" [size]="14" />
+                            <span>
+                              {{
+                                !editingPageId()
+                                  ? 'Save as Draft'
+                                  : pageIsDraft()
+                                    ? 'Save Draft'
+                                    : 'Move to Drafts'
+                              }}
+                            </span>
+                          </button>
+                        }
+
+                        <button
+                          type="button"
+                          (click)="onSavePageSubmit(false)"
+                          [disabled]="worldStore.isLoading()"
+                          class="btn-primary cursor-pointer"
+                        >
+                          <app-icon name="check" [size]="14" />
+                          <span>
+                            {{
+                              !editingPageId() || pageIsDraft()
+                                ? 'Publish Page'
+                                : 'Save Page Changes'
+                            }}
+                          </span>
+                        </button>
+                      </div>
                     </div>
                   }
                 </div>
@@ -1393,12 +1544,21 @@
                       <app-icon [name]="categoryIcon(page.category)" [size]="12" />
                       <span>{{ page.category }}</span>
                     </span>
+                    @if (page.is_draft) {
+                      <span
+                        class="px-2 py-0.5 bg-[#F59E0B] text-[#18181B] font-bold inline-flex items-center gap-1 uppercase"
+                        title="Unpublished Draft — strictly visible only to the World Owner"
+                      >
+                        <app-icon name="file-text" [size]="11" />
+                        <span>DRAFT • UNPUBLISHED</span>
+                      </span>
+                    }
                     @if (page.is_private) {
                       <span class="px-2 py-0.5 bg-[#DC2626] text-white font-bold inline-flex items-center gap-1">
                         <app-icon name="lock" [size]="11" />
                         <span>PRIVATE PAGE</span>
                       </span>
-                    } @else {
+                    } @else if (!page.is_draft) {
                       <span class="text-zinc-400">Public Wiki</span>
                     }
                     @if (page.allow_all_members_edit) {
@@ -1441,6 +1601,29 @@
                       <span>Permalink</span>
                     </button>
                     @if (worldStore.isActiveWorldOwner()) {
+                      @if (page.is_draft) {
+                        <button
+                          type="button"
+                          (click)="onTogglePageDraftStatus(page, false)"
+                          [disabled]="isTogglingDraftStatus()"
+                          class="px-2.5 py-0.5 bg-[#1E40AF] text-white border border-white text-xs font-bold cursor-pointer hover:opacity-90 inline-flex items-center gap-1 disabled:opacity-50"
+                          title="Publish this draft so members and readers can view it"
+                        >
+                          <app-icon name="check" [size]="12" />
+                          <span>{{ isTogglingDraftStatus() ? 'Publishing...' : 'Publish Page' }}</span>
+                        </button>
+                      } @else {
+                        <button
+                          type="button"
+                          (click)="onTogglePageDraftStatus(page, true)"
+                          [disabled]="isTogglingDraftStatus()"
+                          class="px-2.5 py-0.5 bg-zinc-800 text-amber-300 border border-zinc-600 text-xs font-bold cursor-pointer hover:bg-zinc-700 inline-flex items-center gap-1 disabled:opacity-50"
+                          title="Unpublish and move back to Owner-only Drafts"
+                        >
+                          <app-icon name="file-text" [size]="11" />
+                          <span>Move to Drafts</span>
+                        </button>
+                      }
                       <button
                         type="button"
                         (click)="togglePagePermissionsPanel(page)"
@@ -1474,6 +1657,45 @@
                     }
                   </div>
                 </div>
+
+                <!-- OWNER-ONLY UNPUBLISHED DRAFT BANNER -->
+                @if (page.is_draft && worldStore.isActiveWorldOwner()) {
+                  <div class="p-4 sm:px-6 bg-[#FEF3C7]/85 border-b-2 border-[#18181B] flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-start gap-2.5 text-xs text-[#18181B]">
+                      <span class="px-2 py-0.5 bg-[#F59E0B] border border-[#18181B] font-mono text-[10px] font-bold uppercase shrink-0 mt-0.5">
+                        DRAFT
+                      </span>
+                      <div>
+                        <div class="font-bold text-xs text-[#18181B]">
+                          Waiting in the Wings &mdash; Strictly Visible Only to You
+                        </div>
+                        <p class="text-xs text-[#52525B] mt-0.5">
+                          This page is currently an unpublished draft. Neither public readers, regular members, nor Trusted Players can see it until you publish it.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div class="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        (click)="openEditPageComposer(page, activeLayerTab())"
+                        class="px-3 py-1.5 bg-white text-[#18181B] border border-[#18181B] text-xs font-bold hover:bg-[#FAF8F5] cursor-pointer inline-flex items-center gap-1.5"
+                      >
+                        <app-icon name="feather" [size]="12" />
+                        <span>Continue Editing</span>
+                      </button>
+                      <button
+                        type="button"
+                        (click)="onTogglePageDraftStatus(page, false)"
+                        [disabled]="isTogglingDraftStatus()"
+                        class="px-3.5 py-1.5 bg-[#1E40AF] text-white border border-[#18181B] text-xs font-bold hover:opacity-90 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 shadow-[2px_2px_0px_#18181B]"
+                      >
+                        <app-icon name="check" [size]="12" />
+                        <span>{{ isTogglingDraftStatus() ? 'Publishing...' : 'Publish Page Now' }}</span>
+                      </button>
+                    </div>
+                  </div>
+                }
 
                 <!-- QUICK PER-PAGE PERMISSIONS PANEL (WORLD OWNER ONLY) -->
                 @if (isManagingPagePermissions() && worldStore.isActiveWorldOwner()) {
@@ -2825,9 +3047,16 @@
                                   </span>
                                 }
                               </div>
-                              <span class="px-1.5 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-[10px] font-mono font-bold text-[#18181B] uppercase shrink-0">
-                                {{ rp.category }}
-                              </span>
+                              <div class="flex items-center gap-1.5 shrink-0">
+                                @if (rp.is_draft) {
+                                  <span class="px-1.5 py-0.5 bg-[#F59E0B] border border-[#18181B] text-[9px] font-mono font-bold text-[#18181B] uppercase">
+                                    DRAFT
+                                  </span>
+                                }
+                                <span class="px-1.5 py-0.5 bg-[#EAE4DC] border border-[#18181B] text-[10px] font-mono font-bold text-[#18181B] uppercase">
+                                  {{ rp.category }}
+                                </span>
+                              </div>
                             </button>
                           }
                         </div>
@@ -2873,11 +3102,18 @@
                                     class="w-full text-left px-2 py-1 text-xs font-bold text-[#1E40AF] hover:bg-[#EAE4DC]/60 flex items-center justify-between gap-2 cursor-pointer"
                                   >
                                     <span class="truncate">{{ p.title }}</span>
-                                    @if (p.subtitle) {
-                                      <span class="text-[11px] font-normal text-[#52525B] truncate max-w-[45%]">
-                                        {{ p.subtitle }}
-                                      </span>
-                                    }
+                                    <div class="flex items-center gap-1.5 shrink-0 max-w-[50%]">
+                                      @if (p.is_draft) {
+                                        <span class="px-1.5 py-0.2 bg-[#F59E0B] border border-[#18181B] text-[9px] font-mono font-bold text-[#18181B] uppercase shrink-0">
+                                          DRAFT
+                                        </span>
+                                      }
+                                      @if (p.subtitle) {
+                                        <span class="text-[11px] font-normal text-[#52525B] truncate">
+                                          {{ p.subtitle }}
+                                        </span>
+                                      }
+                                    </div>
                                   </button>
                                 }
                                 @if (group.hasMore) {

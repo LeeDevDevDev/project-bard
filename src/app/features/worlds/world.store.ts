@@ -87,6 +87,7 @@ export interface WorldPageRecord {
   content: string;
   infobox?: InfoboxSection[];
   is_private: boolean;
+  is_draft?: boolean;
   trusted_user_ids: string[];
   editor_user_ids: string[];
   allow_all_members_edit: boolean;
@@ -273,6 +274,8 @@ export function isUuid(value: string): boolean {
 
 const LIGHTWEIGHT_PAGE_COLUMNS =
   'id, world_id, creator_id, title, subtitle, category, tags, is_private, trusted_user_ids, editor_user_ids, allow_all_members_edit, created_at, updated_at';
+
+export const DRAFT_TAG_MARKER = '__draft__';
 
 @Injectable({
   providedIn: 'root',
@@ -568,6 +571,14 @@ export class WorldStore extends SignalStore<WorldState> {
   });
 
   /**
+   * Unpublished Draft Pages in the active World (strictly visible only to the World Owner).
+   */
+  readonly draftPages = computed<WorldPageRecord[]>(() => {
+    if (!this.isActiveWorldOwner()) return [];
+    return this.activeWorldPages().filter((p) => Boolean(p.is_draft));
+  });
+
+  /**
    * Checks whether the current user can edit a given page's Public Wiki & Infobox.
    * - World Owner: can edit all pages (including Secret Notes, Privacy & Permissions).
    * - World Member: can edit if `allow_all_members_edit` is true on the page,
@@ -681,6 +692,10 @@ export class WorldStore extends SignalStore<WorldState> {
   }
 
   private mapRawPage(p: Partial<WorldPageRecord>, hasLoadedBody = false): WorldPageRecord {
+    const rawTags = Array.isArray(p.tags) ? p.tags : [];
+    const isDraft = Boolean(p.is_draft) || rawTags.includes(DRAFT_TAG_MARKER);
+    const cleanTags = rawTags.filter((t) => t !== DRAFT_TAG_MARKER);
+
     return {
       id: p.id!,
       world_id: p.world_id!,
@@ -689,10 +704,11 @@ export class WorldStore extends SignalStore<WorldState> {
       slug: p.slug ?? slugify(p.title ?? ''),
       subtitle: p.subtitle ?? '',
       category: (p.category || 'Uncategorized').trim(),
-      tags: p.tags ?? [],
+      tags: cleanTags,
       content: p.content ?? '',
       infobox: p.infobox ?? [],
       is_private: Boolean(p.is_private),
+      is_draft: isDraft,
       trusted_user_ids: p.trusted_user_ids ?? [],
       editor_user_ids: p.editor_user_ids ?? [],
       allow_all_members_edit: Boolean(p.allow_all_members_edit),
@@ -700,6 +716,11 @@ export class WorldStore extends SignalStore<WorldState> {
       updated_at: p.updated_at ?? '',
       hasLoadedBody,
     };
+  }
+
+  private encodePageTags(tags: string[], isDraft: boolean): string[] {
+    const clean = (tags ?? []).filter((t) => t !== DRAFT_TAG_MARKER);
+    return isDraft ? [...clean, DRAFT_TAG_MARKER] : clean;
   }
 
   private mergePagesIntoCache(
@@ -787,7 +808,9 @@ export class WorldStore extends SignalStore<WorldState> {
 
       const mappedRecentPages = (
         (recentPagesRes.data ?? []) as Partial<WorldPageRecord>[]
-      ).map((raw) => this.mapRawPage(raw, false));
+      )
+        .map((raw) => this.mapRawPage(raw, false))
+        .filter((page) => !page.is_draft);
 
       assignedEditorPages = mappedRecentPages
         .filter((page) => {
@@ -1786,9 +1809,10 @@ export class WorldStore extends SignalStore<WorldState> {
       .order('updated_at', { ascending: false })
       .range(0, batchSize - 1);
 
-    const fetchedPages = ((res.data ?? []) as Partial<WorldPageRecord>[]).map((p) =>
-      this.mapRawPage(p, false)
-    );
+    const isOwner = activeWorld.owner_id === this.auth.user()?.id;
+    const fetchedPages = ((res.data ?? []) as Partial<WorldPageRecord>[])
+      .map((p) => this.mapRawPage(p, false))
+      .filter((p) => isOwner || !p.is_draft);
 
     this.patchState(
       (s) => ({
@@ -1846,9 +1870,10 @@ export class WorldStore extends SignalStore<WorldState> {
       .order('updated_at', { ascending: false })
       .range(offset, offset + batchSize - 1);
 
-    const nextBatch = ((res.data ?? []) as Partial<WorldPageRecord>[]).map((p) =>
-      this.mapRawPage(p, false)
-    );
+    const isOwner = activeWorld.owner_id === this.auth.user()?.id;
+    const nextBatch = ((res.data ?? []) as Partial<WorldPageRecord>[])
+      .map((p) => this.mapRawPage(p, false))
+      .filter((p) => isOwner || !p.is_draft);
 
     const combined = [...currentSlice.pages];
     const seenIds = new Set(combined.map((p) => p.id));
@@ -1900,9 +1925,10 @@ export class WorldStore extends SignalStore<WorldState> {
       .order('updated_at', { ascending: false })
       .limit(40);
 
-    const matches = ((res.data ?? []) as Partial<WorldPageRecord>[]).map((p) =>
-      this.mapRawPage(p, false)
-    );
+    const isOwner = activeWorld.owner_id === this.auth.user()?.id;
+    const matches = ((res.data ?? []) as Partial<WorldPageRecord>[])
+      .map((p) => this.mapRawPage(p, false))
+      .filter((p) => isOwner || !p.is_draft);
 
     this.patchState(
       (s) => ({
@@ -1933,9 +1959,10 @@ export class WorldStore extends SignalStore<WorldState> {
       .order('updated_at', { ascending: false })
       .limit(15);
 
-    const matches = ((res.data ?? []) as Partial<WorldPageRecord>[]).map((p) =>
-      this.mapRawPage(p, false)
-    );
+    const isOwner = activeWorld.owner_id === this.auth.user()?.id;
+    const matches = ((res.data ?? []) as Partial<WorldPageRecord>[])
+      .map((p) => this.mapRawPage(p, false))
+      .filter((p) => isOwner || !p.is_draft);
 
     if (matches.length > 0) {
       this.patchState(
@@ -2120,10 +2147,13 @@ export class WorldStore extends SignalStore<WorldState> {
       'World Header Resolved'
     );
 
+    const isOwner = resolvedWorld.owner_id === this.auth.user()?.id;
+
     // Fetch in parallel:
     // 1. Category Summary Counts (returns ~10 rows even for 50,000-page worlds)
     // 2. Top 8 Recent Pages (for Sidebar "RECENT PAGES" & World Overview preview)
-    const [summaries, recentPagesRes] = await Promise.all([
+    // 3. All Draft Pages (for the World Owner's Sidebar "DRAFTS" list)
+    const [summaries, recentPagesRes, draftsRes] = await Promise.all([
       this.fetchCategorySummaries(resolvedWorld.id),
       this.supabase
         .from('world_pages')
@@ -2131,11 +2161,30 @@ export class WorldStore extends SignalStore<WorldState> {
         .eq('world_id', resolvedWorld.id)
         .order('updated_at', { ascending: false })
         .limit(8),
+      isOwner
+        ? this.supabase
+            .from('world_pages')
+            .select(LIGHTWEIGHT_PAGE_COLUMNS)
+            .eq('world_id', resolvedWorld.id)
+            .contains('tags', [DRAFT_TAG_MARKER])
+            .order('updated_at', { ascending: false })
+        : Promise.resolve({ data: [], error: null }),
     ]);
 
-    const recentPages: WorldPageRecord[] = (
-      (recentPagesRes.data ?? []) as Partial<WorldPageRecord>[]
-    ).map((p) => this.mapRawPage(p, false));
+    const mappedRecent = ((recentPagesRes.data ?? []) as Partial<WorldPageRecord>[])
+      .map((p) => this.mapRawPage(p, false))
+      .filter((p) => isOwner || !p.is_draft);
+
+    const mappedDrafts = isOwner
+      ? ((draftsRes.data ?? []) as Partial<WorldPageRecord>[]).map((p) =>
+          this.mapRawPage(p, false)
+        )
+      : [];
+
+    const recentPages: WorldPageRecord[] = this.mergePagesIntoCache(
+      mappedRecent,
+      mappedDrafts
+    );
 
     // Resolve World Members from `worlds.member_ids` (and any recent page `trusted_user_ids`)
     const rawMemberIds = (resolvedWorld.member_ids ?? []).filter(
@@ -2368,7 +2417,7 @@ export class WorldStore extends SignalStore<WorldState> {
       }
     }
 
-    if (!existing) {
+    if (!existing || (!this.isActiveWorldOwner() && existing.is_draft)) {
       this.patchState(
         { activePageId: null, activePageSecrets: [], isLoadingPage: false },
         'Page Not Found in World'
@@ -2448,7 +2497,9 @@ export class WorldStore extends SignalStore<WorldState> {
       .in('world_id', worldIds)
       .order('updated_at', { ascending: false });
 
-    const pages = ((pagesRes.data ?? []) as WorldPageRecord[])
+    const pages = ((pagesRes.data ?? []) as Partial<WorldPageRecord>[])
+      .map((raw) => this.mapRawPage(raw, false))
+      .filter((page) => !page.is_draft)
       .map((page) => ({
         page,
         world: worldMap.get(page.world_id)!,
@@ -2893,6 +2944,7 @@ export class WorldStore extends SignalStore<WorldState> {
     content: string;
     infobox?: InfoboxSection[];
     is_private: boolean;
+    is_draft?: boolean;
     editor_user_ids?: string[];
     allow_all_members_edit?: boolean;
     secretHeading?: string;
@@ -2913,6 +2965,7 @@ export class WorldStore extends SignalStore<WorldState> {
 
     const isOwner = this.isActiveWorldOwner();
     const trustedMemberIds = this.activeWorld()?.trusted_member_ids ?? [];
+    const effectiveIsDraft = Boolean(isOwner && input.is_draft);
     const effectiveIsPrivate = Boolean(
       (isOwner && input.is_private) || this.isRichTextEmpty(input.content)
     );
@@ -2920,6 +2973,7 @@ export class WorldStore extends SignalStore<WorldState> {
       ? Array.from(new Set(input.editor_user_ids ?? []))
       : [userId];
     const effectiveAllowAllEdit = isOwner ? Boolean(input.allow_all_members_edit) : false;
+    const encodedTags = this.encodePageTags(input.tags, effectiveIsDraft);
 
     const basePayload = {
       world_id: input.worldId,
@@ -2927,7 +2981,7 @@ export class WorldStore extends SignalStore<WorldState> {
       title: cleanTitle,
       subtitle: input.subtitle.trim(),
       category: cleanCategory,
-      tags: input.tags,
+      tags: encodedTags,
       content: input.content.trim(),
       is_private: effectiveIsPrivate,
       trusted_user_ids: trustedMemberIds,
@@ -2938,6 +2992,7 @@ export class WorldStore extends SignalStore<WorldState> {
       infobox: input.infobox ?? [],
       editor_user_ids: effectiveEditorIds,
       allow_all_members_edit: effectiveAllowAllEdit,
+      is_draft: effectiveIsDraft,
     };
 
     let { data, error } = await this.supabase
@@ -2945,6 +3000,21 @@ export class WorldStore extends SignalStore<WorldState> {
       .insert(fullPayload)
       .select('*')
       .single();
+
+    if (error && error.message.includes('is_draft')) {
+      const retry = await this.supabase
+        .from('world_pages')
+        .insert({
+          ...basePayload,
+          infobox: input.infobox ?? [],
+          editor_user_ids: effectiveEditorIds,
+          allow_all_members_edit: effectiveAllowAllEdit,
+        })
+        .select('*')
+        .single();
+      data = retry.data ? { ...retry.data, is_draft: effectiveIsDraft } : null;
+      error = retry.error;
+    }
 
     if (
       error &&
@@ -2961,6 +3031,7 @@ export class WorldStore extends SignalStore<WorldState> {
             ...retry.data,
             editor_user_ids: effectiveEditorIds,
             allow_all_members_edit: effectiveAllowAllEdit,
+            is_draft: effectiveIsDraft,
           }
         : null;
       error = retry.error;
@@ -2978,6 +3049,7 @@ export class WorldStore extends SignalStore<WorldState> {
             infobox: input.infobox ?? [],
             editor_user_ids: effectiveEditorIds,
             allow_all_members_edit: effectiveAllowAllEdit,
+            is_draft: effectiveIsDraft,
           }
         : null;
       error = retry.error;
@@ -3045,7 +3117,11 @@ export class WorldStore extends SignalStore<WorldState> {
       `Page Created (${createdPage.category}: ${createdPage.title})`
     );
 
-    this.toast.info(`${createdPage.category} "${createdPage.title}" created.`);
+    this.toast.info(
+      createdPage.is_draft
+        ? `Saved "${createdPage.title}" as a Draft (visible only to you until published).`
+        : `${createdPage.category} "${createdPage.title}" published.`
+    );
     return createdPage;
   }
 
@@ -3059,6 +3135,7 @@ export class WorldStore extends SignalStore<WorldState> {
       content: string;
       infobox?: InfoboxSection[];
       is_private: boolean;
+      is_draft?: boolean;
       editor_user_ids?: string[];
       allow_all_members_edit?: boolean;
       secretContent?: string;
@@ -3071,20 +3148,27 @@ export class WorldStore extends SignalStore<WorldState> {
     const oldPage = this.activeWorldPages().find((p) => p.id === pageId);
     const oldCategory = (oldPage?.category || 'Note').trim();
     const newCategory = (updates.category || 'Note').trim();
+    const wasDraft = Boolean(oldPage?.is_draft);
 
     this.patchState({ isLoading: true, error: null }, 'Update World Page');
 
     const isOwner = this.isActiveWorldOwner();
     const trustedMemberIds = this.activeWorld()?.trusted_member_ids ?? [];
+    const effectiveIsDraft = isOwner
+      ? updates.is_draft !== undefined
+        ? Boolean(updates.is_draft)
+        : Boolean(oldPage?.is_draft)
+      : false;
     const effectiveIsPrivate = isOwner
       ? Boolean(updates.is_private || this.isRichTextEmpty(updates.content))
       : Boolean(oldPage?.is_private || this.isRichTextEmpty(updates.content));
+    const encodedTags = this.encodePageTags(updates.tags, effectiveIsDraft);
 
     const baseUpdates: Record<string, unknown> = {
       title: updates.title.trim(),
       subtitle: updates.subtitle.trim(),
       category: newCategory,
-      tags: updates.tags,
+      tags: encodedTags,
       content: updates.content.trim(),
       updated_at: new Date().toISOString(),
     };
@@ -3100,6 +3184,9 @@ export class WorldStore extends SignalStore<WorldState> {
     if (isOwner && updates.allow_all_members_edit !== undefined) {
       permissionUpdates['allow_all_members_edit'] = Boolean(updates.allow_all_members_edit);
     }
+    if (isOwner) {
+      permissionUpdates['is_draft'] = effectiveIsDraft;
+    }
 
     let { data, error } = await this.supabase
       .from('world_pages')
@@ -3111,6 +3198,22 @@ export class WorldStore extends SignalStore<WorldState> {
       .eq('id', pageId)
       .select('*')
       .single();
+
+    if (error && error.message.includes('is_draft')) {
+      const { is_draft: _omitted, ...restPerm } = permissionUpdates;
+      const retry = await this.supabase
+        .from('world_pages')
+        .update({
+          ...baseUpdates,
+          ...restPerm,
+          infobox: updates.infobox ?? [],
+        })
+        .eq('id', pageId)
+        .select('*')
+        .single();
+      data = retry.data ? { ...retry.data, is_draft: effectiveIsDraft } : null;
+      error = retry.error;
+    }
 
     if (
       error &&
@@ -3245,7 +3348,86 @@ export class WorldStore extends SignalStore<WorldState> {
       },
       'Page Updated'
     );
-    this.toast.info(`Saved changes to "${updated.title}".`);
+
+    if (wasDraft && !updated.is_draft) {
+      this.toast.info(`Published "${updated.title}" to the World Wiki!`);
+    } else if (!wasDraft && updated.is_draft) {
+      this.toast.info(`Moved "${updated.title}" to Drafts (visible only to you).`);
+    } else if (updated.is_draft) {
+      this.toast.info(`Saved draft "${updated.title}".`);
+    } else {
+      this.toast.info(`Saved changes to "${updated.title}".`);
+    }
+    return true;
+  }
+
+  /**
+   * World Owner action: Quickly publishes a Draft page (`isDraft = false`) or moves a page to Drafts (`isDraft = true`).
+   */
+  async setPageDraftStatus(pageId: string, isDraft: boolean): Promise<boolean> {
+    if (!this.isActiveWorldOwner()) return false;
+    const target = this.activeWorldPages().find((p) => p.id === pageId);
+    if (!target) return false;
+
+    const encodedTags = this.encodePageTags(target.tags ?? [], isDraft);
+    const nowIso = new Date().toISOString();
+
+    const optimistic: WorldPageRecord = {
+      ...target,
+      is_draft: isDraft,
+      updated_at: nowIso,
+    };
+
+    this.patchState(
+      (s) => {
+        const catKey = (target.category || 'Uncategorized').trim();
+        const nextCategoryState = { ...s.categoryPagesState };
+        if (nextCategoryState[catKey]) {
+          nextCategoryState[catKey] = {
+            ...nextCategoryState[catKey],
+            pages: nextCategoryState[catKey].pages.map((p) =>
+              p.id === pageId ? optimistic : p
+            ),
+          };
+        }
+        return {
+          activeWorldPages: this.mergePagesIntoCache(s.activeWorldPages, [optimistic]),
+          categoryPagesState: nextCategoryState,
+        };
+      },
+      isDraft ? `Move Page to Drafts (${target.title})` : `Publish Draft Page (${target.title})`
+    );
+
+    let { error } = await this.supabase
+      .from('world_pages')
+      .update({
+        tags: encodedTags,
+        is_draft: isDraft,
+        updated_at: nowIso,
+      })
+      .eq('id', pageId);
+
+    if (error && error.message.includes('is_draft')) {
+      const retry = await this.supabase
+        .from('world_pages')
+        .update({
+          tags: encodedTags,
+          updated_at: nowIso,
+        })
+        .eq('id', pageId);
+      error = retry.error;
+    }
+
+    if (error) {
+      this.toast.error(error.message);
+      return false;
+    }
+
+    this.toast.info(
+      isDraft
+        ? `Moved "${target.title}" to Drafts (visible only to you).`
+        : `Published "${target.title}" to the World Wiki!`
+    );
     return true;
   }
 
