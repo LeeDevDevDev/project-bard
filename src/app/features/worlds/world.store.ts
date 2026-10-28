@@ -1,8 +1,8 @@
 import { computed, inject, Injectable } from '@angular/core';
 import { AuthStore, UserProfile } from '../../core/auth/auth.store';
 import { SignalStore } from '../../core/state/signal-store';
-import { SupabaseService } from '../../core/supabase/supabase.service';
 import { ToastStore } from '../../core/ui/toast.store';
+import { WorldApiService } from './world-api.service';
 
 export interface WorldRecord {
   id: string;
@@ -272,16 +272,13 @@ export function isUuid(value: string): boolean {
   );
 }
 
-const LIGHTWEIGHT_PAGE_COLUMNS =
-  'id, world_id, creator_id, title, subtitle, category, tags, is_private, trusted_user_ids, editor_user_ids, allow_all_members_edit, created_at, updated_at';
-
 export const DRAFT_TAG_MARKER = '__draft__';
 
 @Injectable({
   providedIn: 'root',
 })
 export class WorldStore extends SignalStore<WorldState> {
-  private readonly supabase = inject(SupabaseService).client;
+  private readonly worldApi = inject(WorldApiService);
   private readonly auth = inject(AuthStore);
   private readonly toast = inject(ToastStore);
 
@@ -759,31 +756,20 @@ export class WorldStore extends SignalStore<WorldState> {
 
     this.patchState({ isLoading: true, error: null }, 'Load Dashboard Worlds');
 
-    const [worldsRes, followsRes] = await Promise.all([
-      this.supabase
-        .from('worlds')
-        .select('*, owner:profiles!worlds_owner_id_fkey(username, display_name, avatar_url)')
-        .order('updated_at', { ascending: false }),
-      this.supabase
-        .from('user_follows')
-        .select('following_id')
-        .eq('follower_id', userId),
-    ]);
+    const { worlds: allWorlds, followingIds: fetchedFollowingIds, error: worldsErr } =
+      await this.worldApi.fetchDashboardWorldsAndFollows(userId);
 
-    if (worldsRes.error) {
+    if (worldsErr) {
       this.patchState(
-        { hasLoadedDashboard: true, isLoading: false, error: worldsRes.error.message },
+        { hasLoadedDashboard: true, isLoading: false, error: worldsErr.message },
         'Load Worlds Failed'
       );
       return;
     }
 
-    const followingIds = !followsRes.error
-      ? ((followsRes.data ?? []) as { following_id: string }[]).map((r) => r.following_id)
-      : this.followingUserIds();
+    const followingIds = fetchedFollowingIds ?? this.followingUserIds();
     const followingSet = new Set<string>(followingIds);
 
-    const allWorlds = (worldsRes.data ?? []) as WorldRecord[];
     const myWorlds = allWorlds.filter((w) => w.owner_id === userId);
     const followedWorlds = allWorlds.filter(
       (w) =>
@@ -799,16 +785,12 @@ export class WorldStore extends SignalStore<WorldState> {
       const worldById = new Map<string, WorldRecord>(followedWorlds.map((w) => [w.id, w]));
       const followedWorldIds = followedWorlds.map((w) => w.id);
 
-      const recentPagesRes = await this.supabase
-        .from('world_pages')
-        .select(LIGHTWEIGHT_PAGE_COLUMNS)
-        .in('world_id', followedWorldIds)
-        .order('updated_at', { ascending: false })
-        .limit(20);
+      const rawRecentPages = await this.worldApi.fetchRecentLightweightPagesForWorlds(
+        followedWorldIds,
+        20
+      );
 
-      const mappedRecentPages = (
-        (recentPagesRes.data ?? []) as Partial<WorldPageRecord>[]
-      )
+      const mappedRecentPages = rawRecentPages
         .map((raw) => this.mapRawPage(raw, false))
         .filter((page) => !page.is_draft);
 
@@ -964,39 +946,11 @@ export class WorldStore extends SignalStore<WorldState> {
       return;
     }
 
-    const [, , followersRes] = await Promise.all([
+    const [, , recentFollowerEvents] = await Promise.all([
       this.checkPendingInviteFromStorage(),
       this.loadIncomingDirectInvites(),
-      this.supabase
-        .from('user_follows')
-        .select('follower_id, created_at')
-        .eq('following_id', userId)
-        .order('created_at', { ascending: false })
-        .limit(15),
+      this.worldApi.fetchRecentFollowerEvents(userId, 15),
     ]);
-
-    let recentFollowerEvents: RecentFollowerEvent[] = [];
-    if (!followersRes.error && Array.isArray(followersRes.data) && followersRes.data.length > 0) {
-      const rows = followersRes.data as { follower_id: string; created_at: string }[];
-      const followerIds = Array.from(new Set(rows.map((r) => r.follower_id)));
-      const profilesRes = await this.supabase
-        .from('profiles')
-        .select('*')
-        .in('id', followerIds);
-      const profileMap = new Map<string, UserProfile>(
-        ((profilesRes.data ?? []) as UserProfile[]).map((p) => [p.id, p])
-      );
-      recentFollowerEvents = rows
-        .map((r): RecentFollowerEvent | null => {
-          const prof = profileMap.get(r.follower_id);
-          if (!prof) return null;
-          return {
-            follower: prof,
-            created_at: r.created_at,
-          };
-        })
-        .filter((item): item is RecentFollowerEvent => item !== null);
-    }
 
     this.patchState(
       {
@@ -1071,12 +1025,8 @@ export class WorldStore extends SignalStore<WorldState> {
   async ensureFollowingIdsLoaded(): Promise<string[]> {
     const userId = this.auth.user()?.id;
     if (!userId) return [];
-    const res = await this.supabase
-      .from('user_follows')
-      .select('following_id')
-      .eq('follower_id', userId);
-    if (!res.error && res.data) {
-      const ids = (res.data as { following_id: string }[]).map((r) => r.following_id);
+    const ids = await this.worldApi.fetchFollowingIds(userId);
+    if (ids) {
       this.patchState({ followingUserIds: ids }, 'Following User IDs Loaded');
       return ids;
     }
@@ -1103,11 +1053,7 @@ export class WorldStore extends SignalStore<WorldState> {
     );
 
     if (currentlyFollowing) {
-      const { error } = await this.supabase
-        .from('user_follows')
-        .delete()
-        .eq('follower_id', userId)
-        .eq('following_id', targetProfile.id);
+      const { error } = await this.worldApi.unfollowUser(userId, targetProfile.id);
 
       if (error) {
         this.patchState(
@@ -1123,10 +1069,7 @@ export class WorldStore extends SignalStore<WorldState> {
       void this.loadDashboardWorlds();
       return false;
     } else {
-      const { error } = await this.supabase.from('user_follows').insert({
-        follower_id: userId,
-        following_id: targetProfile.id,
-      });
+      const { error } = await this.worldApi.followUser(userId, targetProfile.id);
 
       if (error) {
         this.patchState(
@@ -1154,49 +1097,11 @@ export class WorldStore extends SignalStore<WorldState> {
     followers: UserProfile[];
     following: UserProfile[];
   }> {
-    const [, followersRes, followingRes] = await Promise.all([
+    const [, lists] = await Promise.all([
       this.ensureFollowingIdsLoaded(),
-      this.supabase
-        .from('user_follows')
-        .select('follower_id')
-        .eq('following_id', profileId)
-        .order('created_at', { ascending: false }),
-      this.supabase
-        .from('user_follows')
-        .select('following_id')
-        .eq('follower_id', profileId)
-        .order('created_at', { ascending: false }),
+      this.worldApi.fetchProfileFollowLists(profileId),
     ]);
-
-    const followerIds = !followersRes.error
-      ? ((followersRes.data ?? []) as { follower_id: string }[]).map((r) => r.follower_id)
-      : [];
-    const followingIds = !followingRes.error
-      ? ((followingRes.data ?? []) as { following_id: string }[]).map((r) => r.following_id)
-      : [];
-
-    const allProfileIds = Array.from(new Set([...followerIds, ...followingIds]));
-    if (allProfileIds.length === 0) {
-      return { followers: [], following: [] };
-    }
-
-    const profilesRes = await this.supabase
-      .from('profiles')
-      .select('*')
-      .in('id', allProfileIds);
-
-    const profileMap = new Map<string, UserProfile>(
-      ((profilesRes.data ?? []) as UserProfile[]).map((p) => [p.id, p])
-    );
-
-    const followers = followerIds
-      .map((id) => profileMap.get(id))
-      .filter((p): p is UserProfile => Boolean(p));
-    const following = followingIds
-      .map((id) => profileMap.get(id))
-      .filter((p): p is UserProfile => Boolean(p));
-
-    return { followers, following };
+    return lists;
   }
 
   // ============================================================================
@@ -1243,51 +1148,17 @@ export class WorldStore extends SignalStore<WorldState> {
     const clean = (token ?? '').trim();
     if (!clean) return null;
 
-    const rpcRes = await this.supabase.rpc('get_world_invite_preview', { p_token: clean });
-    if (!rpcRes.error && Array.isArray(rpcRes.data) && rpcRes.data.length > 0) {
-      const row = rpcRes.data[0] as {
-        world_id: string;
-        world_name: string;
-        world_slug: string;
-        tagline: string;
-        system: string;
-        is_public: boolean;
-        owner_id: string;
-        owner_username: string;
-        owner_display_name: string;
-        owner_avatar_url: string | null;
-        member_count: number | string;
-        is_already_member: boolean;
-      };
-      return {
-        token: clean,
-        world_id: row.world_id,
-        world_name: row.world_name,
-        world_slug: row.world_slug || slugify(row.world_name),
-        tagline: row.tagline ?? '',
-        system: row.system || 'Custom System',
-        is_public: Boolean(row.is_public),
-        owner_id: row.owner_id,
-        owner_username: row.owner_username || 'chronicler',
-        owner_display_name: row.owner_display_name || 'Chronicler',
-        owner_avatar_url: row.owner_avatar_url ?? null,
-        member_count: Number(row.member_count ?? 1),
-        is_already_member: Boolean(row.is_already_member),
-      };
+    const rpcPreview = await this.worldApi.fetchInvitePreviewRpc(clean);
+    if (rpcPreview) {
+      return rpcPreview;
     }
 
     // Fallback query if RPC is not yet installed
-    const fallbackRes = await this.supabase
-      .from('worlds')
-      .select('*, owner:profiles!worlds_owner_id_fkey(username, display_name, avatar_url)')
-      .eq('invite_token', clean)
-      .maybeSingle();
-
-    if (fallbackRes.error || !fallbackRes.data) {
+    const w = await this.worldApi.fetchWorldByInviteTokenFallback(clean);
+    if (!w) {
       return null;
     }
 
-    const w = fallbackRes.data as WorldRecord;
     const currentUserId = this.auth.user()?.id;
     const isAlready = Boolean(
       currentUserId &&
@@ -1345,20 +1216,13 @@ export class WorldStore extends SignalStore<WorldState> {
 
     this.patchState({ isProcessingInvite: true }, 'Accept World Invite Requested');
 
-    const rpcRes = await this.supabase.rpc('accept_world_invite', { p_token: clean });
-    if (rpcRes.error || !Array.isArray(rpcRes.data) || rpcRes.data.length === 0) {
-      const msg = rpcRes.error?.message || 'Invalid or expired invite link.';
+    const { data: joined, error } = await this.worldApi.acceptWorldInviteRpc(clean);
+    if (error || !joined) {
+      const msg = error?.message || 'Invalid or expired invite link.';
       this.patchState({ isProcessingInvite: false }, 'Accept World Invite Failed');
       this.toast.error(msg);
       return null;
     }
-
-    const joined = rpcRes.data[0] as {
-      world_id: string;
-      world_name: string;
-      world_slug: string;
-      owner_username: string;
-    };
 
     this.clearPendingInviteToken();
     this.patchState(
@@ -1389,40 +1253,8 @@ export class WorldStore extends SignalStore<WorldState> {
     const userId = this.auth.user()?.id;
     if (!userId) return;
 
-    const rpcRes = await this.supabase.rpc('get_my_world_invites');
-    if (!rpcRes.error && Array.isArray(rpcRes.data)) {
-      const invites: DirectWorldInvite[] = (
-        rpcRes.data as {
-          invite_id: string;
-          world_id: string;
-          world_name: string;
-          world_slug: string;
-          tagline: string;
-          system: string;
-          is_public: boolean;
-          role: string;
-          created_at: string;
-          owner_id: string;
-          owner_username: string;
-          owner_display_name: string;
-          owner_avatar_url: string | null;
-        }[]
-      ).map((row) => ({
-        invite_id: row.invite_id,
-        world_id: row.world_id,
-        world_name: row.world_name,
-        world_slug: row.world_slug || slugify(row.world_name),
-        tagline: row.tagline ?? '',
-        system: row.system || 'Custom System',
-        is_public: Boolean(row.is_public),
-        role: row.role === 'trusted' ? 'trusted' : 'member',
-        created_at: row.created_at,
-        owner_id: row.owner_id,
-        owner_username: row.owner_username || 'chronicler',
-        owner_display_name: row.owner_display_name || 'Chronicler',
-        owner_avatar_url: row.owner_avatar_url ?? null,
-      }));
-
+    const invites = await this.worldApi.fetchIncomingDirectInvitesRpc();
+    if (invites) {
       this.patchState(
         { incomingWorldInvites: invites },
         `Incoming Direct World Invites Loaded (${invites.length})`
@@ -1441,14 +1273,14 @@ export class WorldStore extends SignalStore<WorldState> {
 
     this.patchState({ isProcessingInvite: true }, 'Respond to Direct World Invite');
 
-    const rpcRes = await this.supabase.rpc('respond_to_world_invite', {
-      p_invite_id: inviteId,
-      p_accept: accept,
-    });
+    const { joined, error } = await this.worldApi.respondToDirectWorldInviteRpc(
+      inviteId,
+      accept
+    );
 
-    if (rpcRes.error) {
+    if (error) {
       this.patchState({ isProcessingInvite: false }, 'Respond to Direct Invite Failed');
-      this.toast.error(rpcRes.error.message || 'Could not process invitation.');
+      this.toast.error(error.message || 'Could not process invitation.');
       return null;
     }
 
@@ -1468,14 +1300,7 @@ export class WorldStore extends SignalStore<WorldState> {
       return null;
     }
 
-    if (Array.isArray(rpcRes.data) && rpcRes.data.length > 0) {
-      const joined = rpcRes.data[0] as {
-        world_id: string;
-        world_name: string;
-        world_slug: string;
-        owner_username: string;
-        role: string;
-      };
+    if (joined) {
       const roleLabel = joined.role === 'trusted' ? 'Trusted Player' : 'Member';
       this.toast.info(`You joined "${joined.world_name}" as a ${roleLabel}!`);
       return {
@@ -1509,50 +1334,29 @@ export class WorldStore extends SignalStore<WorldState> {
   async resetWorldInviteLink(worldId: string, silent = false): Promise<string | null> {
     if (!this.isActiveWorldOwner()) return null;
 
-    const rpcRes = await this.supabase.rpc('regenerate_world_invite_token', {
-      p_world_id: worldId,
-    });
-
-    let newToken: string | null = null;
-    if (!rpcRes.error && typeof rpcRes.data === 'string' && rpcRes.data.trim()) {
-      newToken = rpcRes.data.trim();
-    } else {
-      const fallbackToken = Array.from({ length: 16 }, () =>
-        Math.floor(Math.random() * 16).toString(16)
-      ).join('');
-      const updateRes = await this.supabase
-        .from('worlds')
-        .update({ invite_token: fallbackToken })
-        .eq('id', worldId)
-        .select('invite_token')
-        .maybeSingle();
-
-      if (updateRes.error || !updateRes.data) {
-        this.toast.error(
-          updateRes.error?.message ||
-            'Could not generate invite link. Please re-run the SQL migration in Supabase.'
-        );
-        return null;
-      }
-      newToken = (updateRes.data as { invite_token: string }).invite_token;
+    const { token: newToken, error } = await this.worldApi.regenerateWorldInviteToken(worldId);
+    if (!newToken) {
+      this.toast.error(
+        error?.message ||
+          'Could not generate invite link. Please re-run the SQL migration in Supabase.'
+      );
+      return null;
     }
 
-    if (newToken) {
-      this.patchState(
-        (s) => ({
-          activeWorld:
-            s.activeWorld?.id === worldId
-              ? { ...s.activeWorld, invite_token: newToken! }
-              : s.activeWorld,
-          myWorlds: s.myWorlds.map((w) =>
-            w.id === worldId ? { ...w, invite_token: newToken! } : w
-          ),
-        }),
-        'World Invite Link Regenerated'
-      );
-      if (!silent) {
-        this.toast.info('Invite link reset. Any previous invite link is now invalid.');
-      }
+    this.patchState(
+      (s) => ({
+        activeWorld:
+          s.activeWorld?.id === worldId
+            ? { ...s.activeWorld, invite_token: newToken }
+            : s.activeWorld,
+        myWorlds: s.myWorlds.map((w) =>
+          w.id === worldId ? { ...w, invite_token: newToken } : w
+        ),
+      }),
+      'World Invite Link Regenerated'
+    );
+    if (!silent) {
+      this.toast.info('Invite link reset. Any previous invite link is now invalid.');
     }
 
     return newToken;
@@ -1576,18 +1380,14 @@ export class WorldStore extends SignalStore<WorldState> {
 
     this.patchState({ isLoading: true, error: null }, 'Create World Requested');
 
-    const { data, error } = await this.supabase
-      .from('worlds')
-      .insert({
-        owner_id: userId,
-        name: cleanName,
-        tagline: input.tagline.trim(),
-        system: input.system.trim() || 'D&D 5e',
-        overview: input.overview.trim(),
-        is_public: input.is_public,
-      })
-      .select('*, owner:profiles!worlds_owner_id_fkey(username, display_name, avatar_url)')
-      .single();
+    const { data, error } = await this.worldApi.createWorld({
+      owner_id: userId,
+      name: cleanName,
+      tagline: input.tagline.trim(),
+      system: input.system.trim() || 'D&D 5e',
+      overview: input.overview.trim(),
+      is_public: input.is_public,
+    });
 
     if (error || !data) {
       const msg = error?.message ?? 'Failed to create world.';
@@ -1596,7 +1396,7 @@ export class WorldStore extends SignalStore<WorldState> {
       return null;
     }
 
-    const created = data as WorldRecord;
+    const created = data;
     this.patchState(
       (s) => ({
         myWorlds: [created, ...s.myWorlds],
@@ -1733,40 +1533,6 @@ export class WorldStore extends SignalStore<WorldState> {
   }
 
   /**
-   * Fetches Category Counts from the database via `get_world_category_counts(p_world_id)` RPC,
-   * with a graceful fallback if the migration hasn't been executed yet.
-   */
-  private async fetchCategorySummaries(worldId: string): Promise<CategorySummary[]> {
-    const rpcRes = await this.supabase.rpc('get_world_category_counts', {
-      p_world_id: worldId,
-    });
-
-    if (!rpcRes.error && Array.isArray(rpcRes.data)) {
-      return (rpcRes.data as { category: string; page_count: number | string }[]).map((row) => ({
-        category: (row.category || 'Uncategorized').trim(),
-        count: Number(row.page_count) || 0,
-      }));
-    }
-
-    // Fallback if RPC isn't installed in Supabase yet: fetch only the `category` column
-    const fallbackRes = await this.supabase
-      .from('world_pages')
-      .select('category')
-      .eq('world_id', worldId);
-
-    const countMap = new Map<string, number>();
-    for (const row of (fallbackRes.data ?? []) as { category?: string }[]) {
-      const cat = (row.category || 'Uncategorized').trim();
-      countMap.set(cat, (countMap.get(cat) ?? 0) + 1);
-    }
-
-    return Array.from(countMap.entries()).map(([category, count]) => ({
-      category,
-      count,
-    }));
-  }
-
-  /**
    * Lazy-loads the first batch of pages for a Category when the user expands it in the sidebar!
    * Results are cached in `categoryPagesState` so closing & re-opening the category is instant.
    */
@@ -1801,16 +1567,15 @@ export class WorldStore extends SignalStore<WorldState> {
       `Lazy Load Category (${key})`
     );
 
-    const res = await this.supabase
-      .from('world_pages')
-      .select(LIGHTWEIGHT_PAGE_COLUMNS)
-      .eq('world_id', activeWorld.id)
-      .eq('category', key)
-      .order('updated_at', { ascending: false })
-      .range(0, batchSize - 1);
+    const rawPages = await this.worldApi.fetchCategoryPagesRange(
+      activeWorld.id,
+      key,
+      0,
+      batchSize - 1
+    );
 
     const isOwner = activeWorld.owner_id === this.auth.user()?.id;
-    const fetchedPages = ((res.data ?? []) as Partial<WorldPageRecord>[])
+    const fetchedPages = rawPages
       .map((p) => this.mapRawPage(p, false))
       .filter((p) => isOwner || !p.is_draft);
 
@@ -1862,16 +1627,15 @@ export class WorldStore extends SignalStore<WorldState> {
       `Load More in Category (${key}, offset ${offset})`
     );
 
-    const res = await this.supabase
-      .from('world_pages')
-      .select(LIGHTWEIGHT_PAGE_COLUMNS)
-      .eq('world_id', activeWorld.id)
-      .eq('category', key)
-      .order('updated_at', { ascending: false })
-      .range(offset, offset + batchSize - 1);
+    const rawBatch = await this.worldApi.fetchCategoryPagesRange(
+      activeWorld.id,
+      key,
+      offset,
+      offset + batchSize - 1
+    );
 
     const isOwner = activeWorld.owner_id === this.auth.user()?.id;
-    const nextBatch = ((res.data ?? []) as Partial<WorldPageRecord>[])
+    const nextBatch = rawBatch
       .map((p) => this.mapRawPage(p, false))
       .filter((p) => isOwner || !p.is_draft);
 
@@ -1917,16 +1681,10 @@ export class WorldStore extends SignalStore<WorldState> {
 
     this.patchState({ isSearchingSidebar: true }, `Search Sidebar (${clean})`);
 
-    const res = await this.supabase
-      .from('world_pages')
-      .select(LIGHTWEIGHT_PAGE_COLUMNS)
-      .eq('world_id', activeWorld.id)
-      .or(`title.ilike.%${clean}%,category.ilike.%${clean}%,subtitle.ilike.%${clean}%`)
-      .order('updated_at', { ascending: false })
-      .limit(40);
+    const rawMatches = await this.worldApi.searchSidebarPages(activeWorld.id, clean, 40);
 
     const isOwner = activeWorld.owner_id === this.auth.user()?.id;
-    const matches = ((res.data ?? []) as Partial<WorldPageRecord>[])
+    const matches = rawMatches
       .map((p) => this.mapRawPage(p, false))
       .filter((p) => isOwner || !p.is_draft);
 
@@ -1951,16 +1709,10 @@ export class WorldStore extends SignalStore<WorldState> {
       return this.activeWorldPages().slice(0, 10);
     }
 
-    const res = await this.supabase
-      .from('world_pages')
-      .select(LIGHTWEIGHT_PAGE_COLUMNS)
-      .eq('world_id', activeWorld.id)
-      .or(`title.ilike.%${clean}%,category.ilike.%${clean}%`)
-      .order('updated_at', { ascending: false })
-      .limit(15);
+    const rawMatches = await this.worldApi.searchWikiLinkPages(activeWorld.id, clean, 15);
 
     const isOwner = activeWorld.owner_id === this.auth.user()?.id;
-    const matches = ((res.data ?? []) as Partial<WorldPageRecord>[])
+    const matches = rawMatches
       .map((p) => this.mapRawPage(p, false))
       .filter((p) => isOwner || !p.is_draft);
 
@@ -2003,27 +1755,19 @@ export class WorldStore extends SignalStore<WorldState> {
     let worldErr: string | null = null;
 
     if (isUuid(cleanParam)) {
-      const worldRes = await this.supabase
-        .from('worlds')
-        .select('*, owner:profiles!worlds_owner_id_fkey(username, display_name, avatar_url)')
-        .eq('id', cleanParam)
-        .maybeSingle();
-
+      const worldRes = await this.worldApi.fetchWorldById(cleanParam);
       if (worldRes.error) {
         worldErr = worldRes.error.message;
       } else {
-        resolvedWorld = (worldRes.data as WorldRecord | null) ?? null;
+        resolvedWorld = worldRes.data;
       }
     } else {
-      const worldsRes = await this.supabase
-        .from('worlds')
-        .select('*, owner:profiles!worlds_owner_id_fkey(username, display_name, avatar_url)')
-        .order('created_at', { ascending: true });
+      const worldsRes = await this.worldApi.fetchAllVisibleWorldsOrderedByCreated();
 
       if (worldsRes.error) {
         worldErr = worldsRes.error.message;
       } else {
-        const allWorlds = (worldsRes.data ?? []) as WorldRecord[];
+        const allWorlds = worldsRes.data;
         const userId = this.auth.user()?.id;
 
         if (cleanOwner) {
@@ -2041,16 +1785,10 @@ export class WorldStore extends SignalStore<WorldState> {
 
           // STAGE 2: Query `world_slug_redirects` table
           if (!resolvedWorld) {
-            const exactRedirectRes = await this.supabase
-              .from('world_slug_redirects')
-              .select('world_id')
-              .ilike('old_username', cleanOwner)
-              .ilike('old_world_slug', norm)
-              .order('created_at', { ascending: false })
-              .limit(1)
-              .maybeSingle();
-
-            const exactWorldId = !exactRedirectRes.error ? exactRedirectRes.data?.world_id : null;
+            const exactWorldId = await this.worldApi.findWorldIdByExactRedirect(
+              cleanOwner,
+              norm
+            );
             if (exactWorldId) {
               resolvedWorld = allWorlds.find((w) => w.id === exactWorldId) ?? null;
             }
@@ -2058,14 +1796,10 @@ export class WorldStore extends SignalStore<WorldState> {
 
           // STAGE 2B: Chained handle/world rename fallback
           if (!resolvedWorld) {
-            const byOldOwnerRes = await this.supabase
-              .from('world_slug_redirects')
-              .select('world_id')
-              .ilike('old_username', cleanOwner)
-              .order('created_at', { ascending: false });
-
-            if (!byOldOwnerRes.error && byOldOwnerRes.data?.length) {
-              const candidateWorldIds = new Set(byOldOwnerRes.data.map((r) => r.world_id));
+            const oldOwnerWorldIds =
+              await this.worldApi.findWorldIdsByOldUsernameRedirect(cleanOwner);
+            if (oldOwnerWorldIds.length > 0) {
+              const candidateWorldIds = new Set(oldOwnerWorldIds);
               const ownerIdFromHistory = allWorlds.find((w) => candidateWorldIds.has(w.id))?.owner_id;
               if (ownerIdFromHistory) {
                 resolvedWorld =
@@ -2092,15 +1826,7 @@ export class WorldStore extends SignalStore<WorldState> {
         }
 
         if (!resolvedWorld && !cleanOwner) {
-          const bareRedirectRes = await this.supabase
-            .from('world_slug_redirects')
-            .select('world_id')
-            .ilike('old_world_slug', norm)
-            .order('created_at', { ascending: false })
-            .limit(1)
-            .maybeSingle();
-
-          const bareWorldId = !bareRedirectRes.error ? bareRedirectRes.data?.world_id : null;
+          const bareWorldId = await this.worldApi.findWorldIdByBareSlugRedirect(norm);
           if (bareWorldId) {
             resolvedWorld = allWorlds.find((w) => w.id === bareWorldId) ?? null;
           }
@@ -2153,32 +1879,15 @@ export class WorldStore extends SignalStore<WorldState> {
     // 1. Category Summary Counts (returns ~10 rows even for 50,000-page worlds)
     // 2. Top 8 Recent Pages (for Sidebar "RECENT PAGES" & World Overview preview)
     // 3. All Draft Pages (for the World Owner's Sidebar "DRAFTS" list)
-    const [summaries, recentPagesRes, draftsRes] = await Promise.all([
-      this.fetchCategorySummaries(resolvedWorld.id),
-      this.supabase
-        .from('world_pages')
-        .select(LIGHTWEIGHT_PAGE_COLUMNS)
-        .eq('world_id', resolvedWorld.id)
-        .order('updated_at', { ascending: false })
-        .limit(8),
-      isOwner
-        ? this.supabase
-            .from('world_pages')
-            .select(LIGHTWEIGHT_PAGE_COLUMNS)
-            .eq('world_id', resolvedWorld.id)
-            .contains('tags', [DRAFT_TAG_MARKER])
-            .order('updated_at', { ascending: false })
-        : Promise.resolve({ data: [], error: null }),
-    ]);
+    const { summaries, rawRecentPages, rawDraftPages } =
+      await this.worldApi.fetchWorldOverviewInitialData(resolvedWorld.id, isOwner);
 
-    const mappedRecent = ((recentPagesRes.data ?? []) as Partial<WorldPageRecord>[])
+    const mappedRecent = rawRecentPages
       .map((p) => this.mapRawPage(p, false))
       .filter((p) => isOwner || !p.is_draft);
 
     const mappedDrafts = isOwner
-      ? ((draftsRes.data ?? []) as Partial<WorldPageRecord>[]).map((p) =>
-          this.mapRawPage(p, false)
-        )
+      ? rawDraftPages.map((p) => this.mapRawPage(p, false))
       : [];
 
     const recentPages: WorldPageRecord[] = this.mergePagesIntoCache(
@@ -2201,11 +1910,8 @@ export class WorldStore extends SignalStore<WorldState> {
 
     let resolvedMembers: UserProfile[] = [];
     if (memberIdSet.size > 0) {
-      const membersRes = await this.supabase
-        .from('profiles')
-        .select('*')
-        .in('id', Array.from(memberIdSet));
-      resolvedMembers = ((membersRes.data ?? []) as UserProfile[]).sort((a, b) =>
+      const profiles = await this.worldApi.fetchProfilesByIds(Array.from(memberIdSet));
+      resolvedMembers = profiles.sort((a, b) =>
         a.display_name.localeCompare(b.display_name)
       );
 
@@ -2216,10 +1922,7 @@ export class WorldStore extends SignalStore<WorldState> {
       if (hasOrphanedMemberId && resolvedWorld.owner_id === this.auth.user()?.id) {
         const cleanedMemberIds = Array.from(validProfileIds);
         resolvedWorld = { ...resolvedWorld, member_ids: cleanedMemberIds };
-        void this.supabase
-          .from('worlds')
-          .update({ member_ids: cleanedMemberIds })
-          .eq('id', resolvedWorld.id);
+        void this.worldApi.updateWorldMemberIds(resolvedWorld.id, cleanedMemberIds);
       }
     }
 
@@ -2254,49 +1957,8 @@ export class WorldStore extends SignalStore<WorldState> {
    * Loads pending direct `@username` invitations sent by the World Owner for `worldId`.
    */
   async loadActiveWorldPendingInvites(worldId: string): Promise<void> {
-    const res = await this.supabase
-      .from('world_member_invites')
-      .select('id, world_id, invited_user_id, role, created_at')
-      .eq('world_id', worldId)
-      .order('created_at', { ascending: false });
-
-    if (res.error || !res.data) {
-      return;
-    }
-
-    const rawInvites = res.data as {
-      id: string;
-      world_id: string;
-      invited_user_id: string;
-      role: string;
-      created_at: string;
-    }[];
-
-    if (rawInvites.length === 0) {
-      this.patchState({ activeWorldPendingInvites: [] }, 'No Outgoing World Invites');
-      return;
-    }
-
-    const userIds = Array.from(new Set(rawInvites.map((i) => i.invited_user_id)));
-    const profilesRes = await this.supabase
-      .from('profiles')
-      .select('*')
-      .in('id', userIds);
-
-    const profileMap = new Map<string, UserProfile>(
-      ((profilesRes.data ?? []) as UserProfile[]).map((p) => [p.id, p])
-    );
-
-    const resolvedInvites: OutgoingWorldInvite[] = rawInvites
-      .map((inv) => ({
-        id: inv.id,
-        world_id: inv.world_id,
-        invited_user_id: inv.invited_user_id,
-        role: (inv.role === 'trusted' ? 'trusted' : 'member') as 'member' | 'trusted',
-        created_at: inv.created_at,
-        invited_user: profileMap.get(inv.invited_user_id),
-      }))
-      .filter((inv) => Boolean(inv.invited_user));
+    const resolvedInvites = await this.worldApi.fetchOutgoingWorldInvites(worldId);
+    if (!resolvedInvites) return;
 
     this.patchState(
       { activeWorldPendingInvites: resolvedInvites },
@@ -2313,78 +1975,8 @@ export class WorldStore extends SignalStore<WorldState> {
   ): Promise<WorldPageRecord | null> {
     const norm = (pageParam ?? '').trim().toLowerCase();
     if (!norm) return null;
-
-    // 1. Direct UUID lookup
-    if (isUuid(norm)) {
-      const byUuidRes = await this.supabase
-        .from('world_pages')
-        .select('*')
-        .eq('world_id', worldId)
-        .eq('id', norm)
-        .maybeSingle();
-      if (byUuidRes.data) {
-        return this.mapRawPage(byUuidRes.data as WorldPageRecord, true);
-      }
-    }
-
-    // 2. Indexed `slug` column lookup (`WHERE world_id = $1 AND slug = $2`)
-    const bySlugRes = await this.supabase
-      .from('world_pages')
-      .select('*')
-      .eq('world_id', worldId)
-      .eq('slug', norm)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
-
-    if (!bySlugRes.error && bySlugRes.data) {
-      return this.mapRawPage(bySlugRes.data as WorldPageRecord, true);
-    }
-
-    // 3. Fallback title ILIKE match (if `slug` column migration hasn't been run yet)
-    const titleGuess = norm.replace(/-/g, '%');
-    const byTitleRes = await this.supabase
-      .from('world_pages')
-      .select('*')
-      .eq('world_id', worldId)
-      .ilike('title', `%${titleGuess}%`)
-      .order('created_at', { ascending: true })
-      .limit(10);
-
-    if (byTitleRes.data?.length) {
-      const exactMatch = (byTitleRes.data as WorldPageRecord[]).find(
-        (p) =>
-          slugify(p.title) === norm ||
-          `${slugify(p.title)}-${p.id.slice(0, 6).toLowerCase()}` === norm
-      );
-      if (exactMatch) {
-        return this.mapRawPage(exactMatch, true);
-      }
-    }
-
-    // 4. Check `page_slug_redirects` table in case the page title was renamed
-    const pageRedirectRes = await this.supabase
-      .from('page_slug_redirects')
-      .select('page_id')
-      .eq('world_id', worldId)
-      .ilike('old_page_slug', norm)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    const redirectedPageId = !pageRedirectRes.error ? pageRedirectRes.data?.page_id : null;
-    if (redirectedPageId) {
-      const targetRes = await this.supabase
-        .from('world_pages')
-        .select('*')
-        .eq('id', redirectedPageId)
-        .maybeSingle();
-      if (targetRes.data) {
-        return this.mapRawPage(targetRes.data as WorldPageRecord, true);
-      }
-    }
-
-    return null;
+    const rawPage = await this.worldApi.fetchPageByRouteParam(worldId, norm);
+    return rawPage ? this.mapRawPage(rawPage, true) : null;
   }
 
   async selectPage(pageParam: string | null): Promise<void> {
@@ -2443,28 +2035,20 @@ export class WorldStore extends SignalStore<WorldState> {
       `Select Page (${existing.title})`
     );
 
-    const [pageBodyRes, secretsRes] = await Promise.all([
+    const { rawPage, secrets } = await this.worldApi.fetchPageBodyAndSecrets(
+      pageId,
       needsBodyFetch
-        ? this.supabase.from('world_pages').select('*').eq('id', pageId).maybeSingle()
-        : Promise.resolve({ data: null, error: null }),
-      this.supabase
-        .from('world_page_secrets')
-        .select('*')
-        .eq('page_id', pageId)
-        .order('created_at', { ascending: true }),
-    ]);
+    );
 
     this.patchState((s) => {
-      const fullRow = pageBodyRes.data
-        ? this.mapRawPage(pageBodyRes.data as WorldPageRecord, true)
-        : null;
+      const fullRow = rawPage ? this.mapRawPage(rawPage, true) : null;
       const updatedPages = fullRow
         ? this.mergePagesIntoCache(s.activeWorldPages, [fullRow])
         : s.activeWorldPages;
 
       return {
         activeWorldPages: updatedPages,
-        activePageSecrets: (secretsRes.data ?? []) as PageSecretBlock[],
+        activePageSecrets: secrets,
         isLoadingPage: false,
       };
     }, 'Page Body & Secrets Loaded');
@@ -2477,27 +2061,14 @@ export class WorldStore extends SignalStore<WorldState> {
     worlds: WorldRecord[];
     pages: { page: WorldPageRecord; world: WorldRecord }[];
   }> {
-    const worldsRes = await this.supabase
-      .from('worlds')
-      .select('*, owner:profiles!worlds_owner_id_fkey(username, display_name, avatar_url)')
-      .eq('owner_id', ownerId)
-      .order('updated_at', { ascending: false });
-
-    const worlds = (worldsRes.data ?? []) as WorldRecord[];
+    const { worlds, rawPages } =
+      await this.worldApi.fetchProfileWorldsAndLightweightPages(ownerId);
     if (worlds.length === 0) {
       return { worlds: [], pages: [] };
     }
 
     const worldMap = new Map<string, WorldRecord>(worlds.map((w) => [w.id, w]));
-    const worldIds = worlds.map((w) => w.id);
-
-    const pagesRes = await this.supabase
-      .from('world_pages')
-      .select(LIGHTWEIGHT_PAGE_COLUMNS)
-      .in('world_id', worldIds)
-      .order('updated_at', { ascending: false });
-
-    const pages = ((pagesRes.data ?? []) as Partial<WorldPageRecord>[])
+    const pages = rawPages
       .map((raw) => this.mapRawPage(raw, false))
       .filter((page) => !page.is_draft)
       .map((page) => ({
@@ -2531,33 +2102,11 @@ export class WorldStore extends SignalStore<WorldState> {
       updated_at: new Date().toISOString(),
     };
 
-    const payloadWithMemberCreation =
-      updates.allow_member_page_creation !== undefined
-        ? { ...basePayload, allow_member_page_creation: updates.allow_member_page_creation }
-        : basePayload;
-
-    let { data, error } = await this.supabase
-      .from('worlds')
-      .update(payloadWithMemberCreation)
-      .eq('id', worldId)
-      .select('*, owner:profiles!worlds_owner_id_fkey(username, display_name, avatar_url)')
-      .single();
-
-    if (error && error.message.includes('allow_member_page_creation')) {
-      const retry = await this.supabase
-        .from('worlds')
-        .update(basePayload)
-        .eq('id', worldId)
-        .select('*, owner:profiles!worlds_owner_id_fkey(username, display_name, avatar_url)')
-        .single();
-      data = retry.data
-        ? {
-            ...retry.data,
-            allow_member_page_creation: Boolean(updates.allow_member_page_creation),
-          }
-        : null;
-      error = retry.error;
-    }
+    const { data, error } = await this.worldApi.updateWorldOverviewWithFallback(
+      worldId,
+      basePayload,
+      updates.allow_member_page_creation
+    );
 
     if (error || !data) {
       const msg = error?.message ?? 'Could not save world changes.';
@@ -2566,7 +2115,7 @@ export class WorldStore extends SignalStore<WorldState> {
       return false;
     }
 
-    this.patchState({ activeWorld: data as WorldRecord, isLoading: false }, 'World Updated');
+    this.patchState({ activeWorld: data, isLoading: false }, 'World Updated');
     this.toast.info('World settings saved.');
     return true;
   }
@@ -2602,19 +2151,12 @@ export class WorldStore extends SignalStore<WorldState> {
       return false;
     }
 
-    const { data, error } = await this.supabase
-      .from('world_member_invites')
-      .upsert(
-        {
-          world_id: active.id,
-          invited_user_id: member.id,
-          invited_by: userId,
-          role,
-        },
-        { onConflict: 'world_id,invited_user_id' }
-      )
-      .select('id, world_id, invited_user_id, role, created_at')
-      .single();
+    const { data, error } = await this.worldApi.upsertWorldMemberInvite({
+      world_id: active.id,
+      invited_user_id: member.id,
+      invited_by: userId,
+      role,
+    });
 
     if (error || !data) {
       this.toast.error(
@@ -2625,11 +2167,11 @@ export class WorldStore extends SignalStore<WorldState> {
     }
 
     const createdInvite: OutgoingWorldInvite = {
-      id: data.id as string,
-      world_id: data.world_id as string,
-      invited_user_id: data.invited_user_id as string,
+      id: data.id,
+      world_id: data.world_id,
+      invited_user_id: data.invited_user_id,
       role: (data.role === 'trusted' ? 'trusted' : 'member') as 'member' | 'trusted',
-      created_at: data.created_at as string,
+      created_at: data.created_at,
       invited_user: member,
     };
 
@@ -2669,10 +2211,7 @@ export class WorldStore extends SignalStore<WorldState> {
       `Update Pending Invite Role (${inviteId} -> ${role})`
     );
 
-    const { error } = await this.supabase
-      .from('world_member_invites')
-      .update({ role })
-      .eq('id', inviteId);
+    const { error } = await this.worldApi.updateWorldMemberInviteRole(inviteId, role);
 
     if (error) {
       this.toast.error(error.message);
@@ -2703,10 +2242,7 @@ export class WorldStore extends SignalStore<WorldState> {
       `Cancel World Invite (${inviteId})`
     );
 
-    const { error } = await this.supabase
-      .from('world_member_invites')
-      .delete()
-      .eq('id', inviteId);
+    const { error } = await this.worldApi.deleteWorldMemberInvite(inviteId);
 
     if (error) {
       this.toast.error(error.message);
@@ -2753,17 +2289,17 @@ export class WorldStore extends SignalStore<WorldState> {
       `Update Member Role (${memberId} -> ${role})`
     );
 
-    const { error } = await this.supabase
-      .from('worlds')
-      .update({ trusted_member_ids: nextTrustedIds })
-      .eq('id', active.id);
+    const { error } = await this.worldApi.updateWorldTrustedMemberIds(
+      active.id,
+      nextTrustedIds
+    );
 
     if (error && !error.message.includes('trusted_member_ids')) {
       this.toast.error(error.message);
       return false;
     }
 
-    await this.syncMemberTrustedClearance(active.id, memberId, shouldBeTrusted);
+    await this.worldApi.syncMemberTrustedClearance(active.id, memberId, shouldBeTrusted);
 
     if (targetMember) {
       this.toast.info(
@@ -2773,77 +2309,6 @@ export class WorldStore extends SignalStore<WorldState> {
       );
     }
     return true;
-  }
-
-  private async syncMemberTrustedClearance(
-    worldId: string,
-    memberId: string,
-    grantClearance: boolean,
-    alsoRemovePageEditorAccess = false
-  ): Promise<void> {
-    const primaryPagesRes = await this.supabase
-      .from('world_pages')
-      .select('id, trusted_user_ids, editor_user_ids')
-      .eq('world_id', worldId);
-
-    let rawPages: {
-      id: string;
-      trusted_user_ids?: string[];
-      editor_user_ids?: string[];
-    }[] = (primaryPagesRes.data ?? []) as {
-      id: string;
-      trusted_user_ids?: string[];
-      editor_user_ids?: string[];
-    }[];
-
-    if (primaryPagesRes.error && primaryPagesRes.error.message.includes('editor_user_ids')) {
-      const fallbackPagesRes = await this.supabase
-        .from('world_pages')
-        .select('id, trusted_user_ids')
-        .eq('world_id', worldId);
-      rawPages = (fallbackPagesRes.data ?? []) as {
-        id: string;
-        trusted_user_ids?: string[];
-      }[];
-    }
-
-    for (const page of rawPages) {
-      const currentTrusted = page.trusted_user_ids ?? [];
-      const updatedTrustedIds = grantClearance
-        ? Array.from(new Set([...currentTrusted, memberId]))
-        : currentTrusted.filter((id) => id !== memberId);
-
-      if (alsoRemovePageEditorAccess && Array.isArray(page.editor_user_ids)) {
-        const updatedEditorIds = page.editor_user_ids.filter((id) => id !== memberId);
-        await this.supabase
-          .from('world_pages')
-          .update({
-            trusted_user_ids: updatedTrustedIds,
-            editor_user_ids: updatedEditorIds,
-          })
-          .eq('id', page.id);
-      } else {
-        await this.supabase
-          .from('world_pages')
-          .update({ trusted_user_ids: updatedTrustedIds })
-          .eq('id', page.id);
-      }
-    }
-
-    const secretsRes = await this.supabase
-      .from('world_page_secrets')
-      .select('id, trusted_user_ids')
-      .eq('world_id', worldId);
-    for (const sec of secretsRes.data ?? []) {
-      const current = (sec.trusted_user_ids ?? []) as string[];
-      const updatedIds = grantClearance
-        ? Array.from(new Set([...current, memberId]))
-        : current.filter((id) => id !== memberId);
-      await this.supabase
-        .from('world_page_secrets')
-        .update({ trusted_user_ids: updatedIds })
-        .eq('id', sec.id);
-    }
   }
 
   async removeWorldMember(memberId: string): Promise<void> {
@@ -2874,22 +2339,13 @@ export class WorldStore extends SignalStore<WorldState> {
       `Remove World Member (${memberId})`
     );
 
-    const updateRes = await this.supabase
-      .from('worlds')
-      .update({
-        member_ids: nextMemberIds,
-        trusted_member_ids: nextTrustedIds,
-      })
-      .eq('id', active.id);
+    await this.worldApi.updateWorldMembersAndTrustedIdsWithFallback(
+      active.id,
+      nextMemberIds,
+      nextTrustedIds
+    );
 
-    if (updateRes.error && updateRes.error.message.includes('trusted_member_ids')) {
-      await this.supabase
-        .from('worlds')
-        .update({ member_ids: nextMemberIds })
-        .eq('id', active.id);
-    }
-
-    await this.syncMemberTrustedClearance(active.id, memberId, false, true);
+    await this.worldApi.syncMemberTrustedClearance(active.id, memberId, false, true);
 
     if (removed) {
       this.toast.info(`Removed @${removed.username} from ${active.name}.`);
@@ -2901,10 +2357,10 @@ export class WorldStore extends SignalStore<WorldState> {
     const userId = this.auth.user()?.id;
     if (!active || !userId || this.isActiveWorldOwner()) return false;
 
-    const rpcRes = await this.supabase.rpc('leave_world', { p_world_id: active.id });
-    if (rpcRes.error) {
+    const { error } = await this.worldApi.leaveWorldRpc(active.id);
+    if (error) {
       this.toast.error(
-        rpcRes.error.message ||
+        error.message ||
           'Could not leave world. Please make sure the latest SQL migration has been run.'
       );
       return false;
@@ -2987,73 +2443,12 @@ export class WorldStore extends SignalStore<WorldState> {
       trusted_user_ids: trustedMemberIds,
     };
 
-    const fullPayload = {
-      ...basePayload,
+    const { data, error } = await this.worldApi.insertWorldPageWithFallbacks(basePayload, {
       infobox: input.infobox ?? [],
       editor_user_ids: effectiveEditorIds,
       allow_all_members_edit: effectiveAllowAllEdit,
       is_draft: effectiveIsDraft,
-    };
-
-    let { data, error } = await this.supabase
-      .from('world_pages')
-      .insert(fullPayload)
-      .select('*')
-      .single();
-
-    if (error && error.message.includes('is_draft')) {
-      const retry = await this.supabase
-        .from('world_pages')
-        .insert({
-          ...basePayload,
-          infobox: input.infobox ?? [],
-          editor_user_ids: effectiveEditorIds,
-          allow_all_members_edit: effectiveAllowAllEdit,
-        })
-        .select('*')
-        .single();
-      data = retry.data ? { ...retry.data, is_draft: effectiveIsDraft } : null;
-      error = retry.error;
-    }
-
-    if (
-      error &&
-      (error.message.includes('editor_user_ids') ||
-        error.message.includes('allow_all_members_edit'))
-    ) {
-      const retry = await this.supabase
-        .from('world_pages')
-        .insert({ ...basePayload, infobox: input.infobox ?? [] })
-        .select('*')
-        .single();
-      data = retry.data
-        ? {
-            ...retry.data,
-            editor_user_ids: effectiveEditorIds,
-            allow_all_members_edit: effectiveAllowAllEdit,
-            is_draft: effectiveIsDraft,
-          }
-        : null;
-      error = retry.error;
-    }
-
-    if (error && error.message.includes('infobox')) {
-      const retry = await this.supabase
-        .from('world_pages')
-        .insert(basePayload)
-        .select('*')
-        .single();
-      data = retry.data
-        ? {
-            ...retry.data,
-            infobox: input.infobox ?? [],
-            editor_user_ids: effectiveEditorIds,
-            allow_all_members_edit: effectiveAllowAllEdit,
-            is_draft: effectiveIsDraft,
-          }
-        : null;
-      error = retry.error;
-    }
+    });
 
     if (error || !data) {
       const msg = error?.message ?? 'Failed to create page.';
@@ -3062,25 +2457,21 @@ export class WorldStore extends SignalStore<WorldState> {
       return null;
     }
 
-    const createdPage = this.mapRawPage(data as WorldPageRecord, true);
+    const createdPage = this.mapRawPage(data, true);
     const secrets: PageSecretBlock[] = [];
 
     if (isOwner && !this.isRichTextEmpty(input.secretContent)) {
-      const { data: secretRow } = await this.supabase
-        .from('world_page_secrets')
-        .insert({
-          page_id: createdPage.id,
-          world_id: input.worldId,
-          creator_id: userId,
-          heading: input.secretHeading?.trim() || 'Secret Notes',
-          content: (input.secretContent ?? '').trim(),
-          trusted_user_ids: trustedMemberIds,
-        })
-        .select('*')
-        .single();
+      const secretRow = await this.worldApi.insertPageSecret({
+        page_id: createdPage.id,
+        world_id: input.worldId,
+        creator_id: userId,
+        heading: input.secretHeading?.trim() || 'Secret Notes',
+        content: (input.secretContent ?? '').trim(),
+        trusted_user_ids: trustedMemberIds,
+      });
 
       if (secretRow) {
-        secrets.push(secretRow as PageSecretBlock);
+        secrets.push(secretRow);
       }
     }
 
@@ -3188,69 +2579,13 @@ export class WorldStore extends SignalStore<WorldState> {
       permissionUpdates['is_draft'] = effectiveIsDraft;
     }
 
-    let { data, error } = await this.supabase
-      .from('world_pages')
-      .update({
-        ...baseUpdates,
-        ...permissionUpdates,
-        infobox: updates.infobox ?? [],
-      })
-      .eq('id', pageId)
-      .select('*')
-      .single();
-
-    if (error && error.message.includes('is_draft')) {
-      const { is_draft: _omitted, ...restPerm } = permissionUpdates;
-      const retry = await this.supabase
-        .from('world_pages')
-        .update({
-          ...baseUpdates,
-          ...restPerm,
-          infobox: updates.infobox ?? [],
-        })
-        .eq('id', pageId)
-        .select('*')
-        .single();
-      data = retry.data ? { ...retry.data, is_draft: effectiveIsDraft } : null;
-      error = retry.error;
-    }
-
-    if (
-      error &&
-      (error.message.includes('editor_user_ids') ||
-        error.message.includes('allow_all_members_edit'))
-    ) {
-      const retry = await this.supabase
-        .from('world_pages')
-        .update({ ...baseUpdates, infobox: updates.infobox ?? [] })
-        .eq('id', pageId)
-        .select('*')
-        .single();
-      data = retry.data
-        ? {
-            ...retry.data,
-            ...permissionUpdates,
-          }
-        : null;
-      error = retry.error;
-    }
-
-    if (error && error.message.includes('infobox')) {
-      const retry = await this.supabase
-        .from('world_pages')
-        .update(baseUpdates)
-        .eq('id', pageId)
-        .select('*')
-        .single();
-      data = retry.data
-        ? {
-            ...retry.data,
-            infobox: updates.infobox ?? [],
-            ...permissionUpdates,
-          }
-        : null;
-      error = retry.error;
-    }
+    const { data, error } = await this.worldApi.updateWorldPageWithFallbacks(
+      pageId,
+      baseUpdates,
+      permissionUpdates,
+      updates.infobox ?? [],
+      effectiveIsDraft
+    );
 
     if (error || !data) {
       const msg = error?.message ?? 'Failed to update page.';
@@ -3266,39 +2601,34 @@ export class WorldStore extends SignalStore<WorldState> {
 
       if (!this.isRichTextEmpty(cleanSecret)) {
         if (existingSecret) {
-          const { data: updatedSecret } = await this.supabase
-            .from('world_page_secrets')
-            .update({ content: cleanSecret, trusted_user_ids: trustedMemberIds })
-            .eq('id', existingSecret.id)
-            .select('*')
-            .single();
+          const updatedSecret = await this.worldApi.updatePageSecret(
+            existingSecret.id,
+            cleanSecret,
+            trustedMemberIds
+          );
           if (updatedSecret) {
-            nextSecrets = [updatedSecret as PageSecretBlock, ...nextSecrets.slice(1)];
+            nextSecrets = [updatedSecret, ...nextSecrets.slice(1)];
           }
         } else {
-          const { data: insertedSecret } = await this.supabase
-            .from('world_page_secrets')
-            .insert({
-              page_id: pageId,
-              world_id: worldId,
-              creator_id: userId,
-              heading: 'Secret Notes',
-              content: cleanSecret,
-              trusted_user_ids: trustedMemberIds,
-            })
-            .select('*')
-            .single();
+          const insertedSecret = await this.worldApi.insertPageSecret({
+            page_id: pageId,
+            world_id: worldId,
+            creator_id: userId,
+            heading: 'Secret Notes',
+            content: cleanSecret,
+            trusted_user_ids: trustedMemberIds,
+          });
           if (insertedSecret) {
-            nextSecrets = [insertedSecret as PageSecretBlock];
+            nextSecrets = [insertedSecret];
           }
         }
       } else if (existingSecret) {
-        await this.supabase.from('world_page_secrets').delete().eq('id', existingSecret.id);
+        await this.worldApi.deletePageSecretById(existingSecret.id);
         nextSecrets = nextSecrets.slice(1);
       }
     }
 
-    const updated = this.mapRawPage(data as WorldPageRecord, true);
+    const updated = this.mapRawPage(data, true);
 
     this.patchState(
       (s) => {
@@ -3398,25 +2728,12 @@ export class WorldStore extends SignalStore<WorldState> {
       isDraft ? `Move Page to Drafts (${target.title})` : `Publish Draft Page (${target.title})`
     );
 
-    let { error } = await this.supabase
-      .from('world_pages')
-      .update({
-        tags: encodedTags,
-        is_draft: isDraft,
-        updated_at: nowIso,
-      })
-      .eq('id', pageId);
-
-    if (error && error.message.includes('is_draft')) {
-      const retry = await this.supabase
-        .from('world_pages')
-        .update({
-          tags: encodedTags,
-          updated_at: nowIso,
-        })
-        .eq('id', pageId);
-      error = retry.error;
-    }
+    const { error } = await this.worldApi.updatePageDraftStatusWithFallback(
+      pageId,
+      encodedTags,
+      isDraft,
+      nowIso
+    );
 
     if (error) {
       this.toast.error(error.message);
@@ -3461,13 +2778,11 @@ export class WorldStore extends SignalStore<WorldState> {
       `Update Page Permissions (${pageId})`
     );
 
-    const { error } = await this.supabase
-      .from('world_pages')
-      .update({
-        allow_all_members_edit: allowAll,
-        editor_user_ids: cleanEditorIds,
-      })
-      .eq('id', pageId);
+    const { error } = await this.worldApi.updatePagePermissions(
+      pageId,
+      allowAll,
+      cleanEditorIds
+    );
 
     if (error) {
       this.toast.error(
@@ -3493,8 +2808,7 @@ export class WorldStore extends SignalStore<WorldState> {
 
     this.patchState({ isLoading: true, error: null }, `Delete Page (${target.title})`);
 
-    await this.supabase.from('world_page_secrets').delete().eq('page_id', pageId);
-    const { error } = await this.supabase.from('world_pages').delete().eq('id', pageId);
+    const { error } = await this.worldApi.deletePageCascade(pageId);
     if (error) {
       this.patchState({ isLoading: false, error: error.message }, 'Delete Page Failed');
       this.toast.error(error.message);
@@ -3549,15 +2863,7 @@ export class WorldStore extends SignalStore<WorldState> {
     const worldName = active.name;
     this.patchState({ isLoading: true, error: null }, `Delete World (${worldName})`);
 
-    // Delete child secrets and pages explicitly as well as relying on ON DELETE CASCADE
-    await this.supabase.from('world_page_secrets').delete().eq('world_id', worldId);
-    await this.supabase.from('world_pages').delete().eq('world_id', worldId);
-
-    const { error } = await this.supabase
-      .from('worlds')
-      .delete()
-      .eq('id', worldId)
-      .eq('owner_id', userId);
+    const { error } = await this.worldApi.deleteWorldCascade(worldId, userId);
 
     if (error) {
       this.patchState({ isLoading: false, error: error.message }, 'Delete World Failed');
@@ -3603,22 +2909,18 @@ export class WorldStore extends SignalStore<WorldState> {
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
     const path = `${userId}/${Date.now()}-${safeName}`;
 
-    const { error } = await this.supabase.storage.from('world-media').upload(path, file, {
-      cacheControl: '3600',
-      upsert: false,
-    });
+    const { publicUrl, errorMessage } = await this.worldApi.uploadWorldMediaFile(path, file);
 
-    if (error) {
+    if (errorMessage || !publicUrl) {
       this.toast.error(
-        error.message.includes('Bucket not found')
+        errorMessage?.includes('Bucket not found')
           ? 'Storage bucket "world-media" not found. Run 003_world_media_storage.sql in Supabase SQL Editor, or paste an image URL.'
-          : `Upload failed: ${error.message}`
+          : `Upload failed: ${errorMessage}`
       );
       return null;
     }
 
-    const { data } = this.supabase.storage.from('world-media').getPublicUrl(path);
     this.toast.info('Image uploaded.');
-    return data.publicUrl;
+    return publicUrl;
   }
 }

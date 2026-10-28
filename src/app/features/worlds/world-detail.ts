@@ -1,6 +1,6 @@
-import { Component, computed, effect, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, effect, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { DomSanitizer, SafeHtml, Title } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthStore, UserProfile } from '../../core/auth/auth.store';
 import { ToastStore } from '../../core/ui/toast.store';
@@ -21,10 +21,11 @@ export interface TocItem {
   imports: [FormsModule, RouterLink, AlertComponent, IconComponent, FolioEditorComponent, UserMenuComponent],
   templateUrl: './world-detail.html',
 })
-export class WorldDetailComponent implements OnInit {
+export class WorldDetailComponent implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly sanitizer = inject(DomSanitizer);
+  private readonly titleService = inject(Title);
   private readonly toast = inject(ToastStore);
   readonly auth = inject(AuthStore);
   readonly worldStore = inject(WorldStore);
@@ -530,6 +531,30 @@ export class WorldDetailComponent implements OnInit {
         this.editAllowMemberPageCreation.set(Boolean(w.allow_member_page_creation));
       }
     });
+
+    effect(() => {
+      const activePage = this.worldStore.activePage();
+      const activeWorld = this.worldStore.activeWorld();
+      const isComposing = this.isComposingPage();
+      const draftTitle = this.pageTitle().trim();
+
+      if (isComposing && draftTitle) {
+        this.titleService.setTitle(draftTitle);
+      } else if (activePage?.title?.trim()) {
+        this.titleService.setTitle(activePage.title.trim());
+      } else if (activeWorld?.name?.trim()) {
+        this.titleService.setTitle(activeWorld.name.trim());
+      } else {
+        this.titleService.setTitle('Bard');
+      }
+    });
+  }
+
+  ngOnDestroy(): void {
+    if (this.sidebarSearchTimer) {
+      clearTimeout(this.sidebarSearchTimer);
+    }
+    this.titleService.setTitle('Bard');
   }
 
   ngOnInit(): void {

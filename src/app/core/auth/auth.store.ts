@@ -2,7 +2,7 @@ import { computed, inject, Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { Session, User } from '@supabase/supabase-js';
 import { SignalStore } from '../state/signal-store';
-import { SupabaseService } from '../supabase/supabase.service';
+import { AuthApiService } from './auth-api.service';
 
 export interface UserProfile {
   id: string;
@@ -37,7 +37,7 @@ const INITIAL_AUTH_STATE: AuthState = {
   providedIn: 'root',
 })
 export class AuthStore extends SignalStore<AuthState> {
-  private readonly supabase = inject(SupabaseService).client;
+  private readonly authApi = inject(AuthApiService);
   private readonly router = inject(Router);
   private initPromise: Promise<void> | null = null;
 
@@ -94,19 +94,19 @@ export class AuthStore extends SignalStore<AuthState> {
   }
 
   private async initAuth(): Promise<void> {
-    const { data, error } = await this.supabase.auth.getSession();
+    const { session, error } = await this.authApi.getSession();
 
     if (error) {
       this.patchState(
         { error: error.message, isInitialized: true, isLoading: false },
         'Init Session Error'
       );
-    } else if (data.session?.user) {
-      const profile = await this.fetchProfile(data.session.user.id);
+    } else if (session?.user) {
+      const profile = await this.authApi.fetchProfileById(session.user.id);
       this.patchState(
         {
-          session: data.session,
-          user: data.session.user,
+          session,
+          user: session.user,
           profile,
           isInitialized: true,
           isLoading: false,
@@ -121,20 +121,20 @@ export class AuthStore extends SignalStore<AuthState> {
       );
     }
 
-    this.supabase.auth.onAuthStateChange(async (event, session) => {
+    this.authApi.onAuthStateChange(async (event, nextSession) => {
       if (event === 'INITIAL_SESSION') return;
 
-      if (session?.user) {
-        const wasAlreadySignedIn = this.user()?.id === session.user.id;
+      if (nextSession?.user) {
+        const wasAlreadySignedIn = this.user()?.id === nextSession.user.id;
         const profile =
           wasAlreadySignedIn && this.profile()
             ? this.profile()
-            : await this.fetchProfile(session.user.id);
+            : await this.authApi.fetchProfileById(nextSession.user.id);
 
         this.patchState(
           {
-            session,
-            user: session.user,
+            session: nextSession,
+            user: nextSession.user,
             profile,
             isLoading: false,
             error: null,
@@ -160,29 +160,13 @@ export class AuthStore extends SignalStore<AuthState> {
     });
   }
 
-  private async fetchProfile(userId: string): Promise<UserProfile | null> {
-    const { data, error } = await this.supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .maybeSingle();
-
-    if (error || !data) return null;
-    return data as UserProfile;
-  }
-
   clearError(): void {
     this.patchState({ error: null }, 'Clear Error');
   }
 
   async signInWithGoogle(): Promise<void> {
     this.patchState({ isLoading: true, error: null }, 'Google Sign-In Requested');
-    const { error } = await this.supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
-      },
-    });
+    const { error } = await this.authApi.signInWithGoogle();
 
     if (error) {
       this.patchState({ isLoading: false, error: error.message }, 'Google Sign-In Failed');
@@ -191,7 +175,7 @@ export class AuthStore extends SignalStore<AuthState> {
 
   async signInWithEmail(email: string, password: string): Promise<boolean> {
     this.patchState({ isLoading: true, error: null }, 'Email Sign-In Requested');
-    const { error } = await this.supabase.auth.signInWithPassword({ email, password });
+    const { error } = await this.authApi.signInWithEmail(email, password);
 
     if (error) {
       this.patchState({ isLoading: false, error: error.message }, 'Email Sign-In Failed');
@@ -202,7 +186,7 @@ export class AuthStore extends SignalStore<AuthState> {
 
   async signUpWithEmail(email: string, password: string): Promise<boolean> {
     this.patchState({ isLoading: true, error: null }, 'Email Sign-Up Requested');
-    const { error } = await this.supabase.auth.signUp({ email, password });
+    const { error } = await this.authApi.signUpWithEmail(email, password);
 
     if (error) {
       this.patchState({ isLoading: false, error: error.message }, 'Email Sign-Up Failed');
@@ -257,28 +241,7 @@ export class AuthStore extends SignalStore<AuthState> {
       updated_at: new Date().toISOString(),
     };
 
-    let { data, error } = await this.supabase
-      .from('profiles')
-      .upsert(
-        {
-          ...basePayload,
-          is_private: isPrivate,
-        },
-        { onConflict: 'id' }
-      )
-      .select('*')
-      .single();
-
-    // Graceful fallback if `is_private` column has not been migrated yet
-    if (error && error.message?.includes('is_private')) {
-      const retry = await this.supabase
-        .from('profiles')
-        .upsert(basePayload, { onConflict: 'id' })
-        .select('*')
-        .single();
-      data = retry.data;
-      error = retry.error;
-    }
+    const { data, error } = await this.authApi.upsertProfile(basePayload, isPrivate);
 
     if (error) {
       const msg =
@@ -299,58 +262,17 @@ export class AuthStore extends SignalStore<AuthState> {
   async fetchProfileByUsername(usernameParam: string): Promise<UserProfile | null> {
     const clean = (usernameParam ?? '').trim().toLowerCase().replace(/^@/, '');
     if (!clean) return null;
-
-    // 1. Live username lookup first (GitHub priority)
-    const { data, error } = await this.supabase
-      .from('profiles')
-      .select('*')
-      .ilike('username', clean)
-      .maybeSingle();
-
-    if (!error && data) {
-      return data as UserProfile;
-    }
-
-    // 2. Fallback: check `world_slug_redirects` in case this user recently changed their handle
-    const redirectRes = await this.supabase
-      .from('world_slug_redirects')
-      .select('world_id')
-      .ilike('old_username', clean)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (!redirectRes.error && redirectRes.data?.world_id) {
-      const worldOwnerRes = await this.supabase
-        .from('worlds')
-        .select('owner_id')
-        .eq('id', redirectRes.data.world_id)
-        .maybeSingle();
-
-      if (worldOwnerRes.data?.owner_id) {
-        return this.fetchProfile(worldOwnerRes.data.owner_id);
-      }
-    }
-
-    return null;
+    return this.authApi.fetchProfileByUsername(clean);
   }
 
   async searchProfiles(query: string): Promise<UserProfile[]> {
     const clean = query.trim().toLowerCase().replace(/^@/, '');
     if (!clean) return [];
-
-    const { data, error } = await this.supabase
-      .from('profiles')
-      .select('*')
-      .or(`username.ilike.%${clean}%,display_name.ilike.%${clean}%`)
-      .limit(8);
-
-    if (error || !data) return [];
-    return data as UserProfile[];
+    return this.authApi.searchProfiles(clean);
   }
 
   async signOut(): Promise<void> {
     this.patchState({ isLoading: true, error: null }, 'Sign Out Requested');
-    await this.supabase.auth.signOut();
+    await this.authApi.signOut();
   }
 }

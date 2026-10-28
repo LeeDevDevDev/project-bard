@@ -84,47 +84,55 @@ export const routes: Routes = [
   },
   {
     path: 'login',
+    title: 'Bard',
     canActivate: [guestGuard],
     loadComponent: () => import('./features/auth/login').then((m) => m.LoginComponent),
   },
   {
     path: 'onboarding',
+    title: 'Bard',
     canActivate: [onboardingGuard],
     loadComponent: () =>
       import('./features/onboarding/onboarding').then((m) => m.OnboardingComponent),
   },
   {
     path: 'dashboard',
+    title: 'Bard',
     canActivate: [authGuard],
     loadComponent: () =>
       import('./features/dashboard/dashboard').then((m) => m.DashboardComponent),
   },
   {
     path: 'notifications',
+    title: 'Bard',
     canActivate: [authGuard],
     loadComponent: () =>
       import('./features/notifications/notifications').then((m) => m.NotificationsComponent),
   },
   {
     matcher: worldFolioMatcher,
+    title: 'Bard',
     canActivate: [authGuard],
     loadComponent: () =>
       import('./features/worlds/world-detail').then((m) => m.WorldDetailComponent),
   },
   {
     path: 'users/:username',
+    title: 'Bard',
     canActivate: [authGuard],
     loadComponent: () =>
       import('./features/profile/user-profile').then((m) => m.UserProfileComponent),
   },
   {
     path: 'profile',
+    title: 'Bard',
     canActivate: [authGuard],
     loadComponent: () =>
       import('./features/profile/profile-settings').then((m) => m.ProfileSettingsComponent),
   },
   {
     path: 'invite/:token',
+    title: 'Bard',
     loadComponent: () =>
       import('./features/worlds/world-invite').then((m) => m.WorldInviteComponent),
   },
