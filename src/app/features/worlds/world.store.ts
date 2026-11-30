@@ -1147,39 +1147,7 @@ export class WorldStore extends SignalStore<WorldState> {
   async fetchInvitePreview(token: string): Promise<WorldInvitePreview | null> {
     const clean = (token ?? '').trim();
     if (!clean) return null;
-
-    const rpcPreview = await this.worldApi.fetchInvitePreviewRpc(clean);
-    if (rpcPreview) {
-      return rpcPreview;
-    }
-
-    // Fallback query if RPC is not yet installed
-    const w = await this.worldApi.fetchWorldByInviteTokenFallback(clean);
-    if (!w) {
-      return null;
-    }
-
-    const currentUserId = this.auth.user()?.id;
-    const isAlready = Boolean(
-      currentUserId &&
-        (currentUserId === w.owner_id || (w.member_ids ?? []).includes(currentUserId))
-    );
-
-    return {
-      token: clean,
-      world_id: w.id,
-      world_name: w.name,
-      world_slug: this.worldSlug(w),
-      tagline: w.tagline ?? '',
-      system: w.system || 'Custom System',
-      is_public: Boolean(w.is_public),
-      owner_id: w.owner_id,
-      owner_username: this.worldOwnerUsername(w),
-      owner_display_name: w.owner?.display_name || 'Chronicler',
-      owner_avatar_url: w.owner?.avatar_url ?? null,
-      member_count: 1 + (w.member_ids?.length ?? 0),
-      is_already_member: isAlready,
-    };
+    return this.worldApi.fetchInvitePreviewRpc(clean);
   }
 
   /**
@@ -1324,7 +1292,24 @@ export class WorldStore extends SignalStore<WorldState> {
       return active.invite_token.trim();
     }
     if (!this.isActiveWorldOwner()) return null;
-    return this.resetWorldInviteLink(active.id, true);
+
+    const token = await this.worldApi.fetchOrCreateWorldInviteToken(active.id);
+    if (token) {
+      this.patchState(
+        (s) => ({
+          activeWorld:
+            s.activeWorld?.id === active.id
+              ? { ...s.activeWorld, invite_token: token }
+              : s.activeWorld,
+          myWorlds: s.myWorlds.map((w) =>
+            w.id === active.id ? { ...w, invite_token: token } : w
+          ),
+        }),
+        'World Invite Link Loaded'
+      );
+      return token;
+    }
+    return null;
   }
 
   /**
@@ -1751,97 +1736,13 @@ export class WorldStore extends SignalStore<WorldState> {
       `Load World (${cleanOwner ? `${cleanOwner}/` : ''}${cleanParam})`
     );
 
-    let resolvedWorld: WorldRecord | null = null;
-    let worldErr: string | null = null;
-
-    if (isUuid(cleanParam)) {
-      const worldRes = await this.worldApi.fetchWorldById(cleanParam);
-      if (worldRes.error) {
-        worldErr = worldRes.error.message;
-      } else {
-        resolvedWorld = worldRes.data;
-      }
-    } else {
-      const worldsRes = await this.worldApi.fetchAllVisibleWorldsOrderedByCreated();
-
-      if (worldsRes.error) {
-        worldErr = worldsRes.error.message;
-      } else {
-        const allWorlds = worldsRes.data;
-        const userId = this.auth.user()?.id;
-
-        if (cleanOwner) {
-          // STAGE 1: Live GitHub-style lookup (`/worlds/:username/:worldSlug`)
-          const ownerWorlds = allWorlds.filter(
-            (w) => this.worldOwnerUsername(w) === cleanOwner
-          );
-
-          resolvedWorld =
-            ownerWorlds.find(
-              (w) => `${slugify(w.name)}-${w.id.slice(0, 6).toLowerCase()}` === norm
-            ) ??
-            ownerWorlds.find((w) => (w.slug || slugify(w.name)) === norm) ??
-            null;
-
-          // STAGE 2: Query `world_slug_redirects` table
-          if (!resolvedWorld) {
-            const exactWorldId = await this.worldApi.findWorldIdByExactRedirect(
-              cleanOwner,
-              norm
-            );
-            if (exactWorldId) {
-              resolvedWorld = allWorlds.find((w) => w.id === exactWorldId) ?? null;
-            }
-          }
-
-          // STAGE 2B: Chained handle/world rename fallback
-          if (!resolvedWorld) {
-            const oldOwnerWorldIds =
-              await this.worldApi.findWorldIdsByOldUsernameRedirect(cleanOwner);
-            if (oldOwnerWorldIds.length > 0) {
-              const candidateWorldIds = new Set(oldOwnerWorldIds);
-              const ownerIdFromHistory = allWorlds.find((w) => candidateWorldIds.has(w.id))?.owner_id;
-              if (ownerIdFromHistory) {
-                resolvedWorld =
-                  allWorlds.find(
-                    (w) => w.owner_id === ownerIdFromHistory && (w.slug || slugify(w.name)) === norm
-                  ) ?? null;
-              }
-            }
-          }
-        }
-
-        // STAGE 3: Bare `/worlds/:worldSlug` or short-ID suffix fallback
-        if (!resolvedWorld) {
-          resolvedWorld =
-            allWorlds.find(
-              (w) => `${slugify(w.name)}-${w.id.slice(0, 6).toLowerCase()}` === norm
-            ) ?? null;
-        }
-
-        if (!resolvedWorld && !cleanOwner) {
-          const matchingByName = allWorlds.filter((w) => (w.slug || slugify(w.name)) === norm);
-          resolvedWorld =
-            matchingByName.find((w) => w.owner_id === userId) ?? matchingByName[0] ?? null;
-        }
-
-        if (!resolvedWorld && !cleanOwner) {
-          const bareWorldId = await this.worldApi.findWorldIdByBareSlugRedirect(norm);
-          if (bareWorldId) {
-            resolvedWorld = allWorlds.find((w) => w.id === bareWorldId) ?? null;
-          }
-        }
-
-        if (!resolvedWorld) {
-          const suffixMatch = norm.match(/-([0-9a-f]{6,8})$/);
-          if (suffixMatch) {
-            const shortId = suffixMatch[1];
-            resolvedWorld =
-              allWorlds.find((w) => w.id.toLowerCase().startsWith(shortId)) ?? null;
-          }
-        }
-      }
-    }
+    const { data: resolvedWorldData, error: worldErr } =
+      await this.worldApi.resolveWorldByRoute(
+        cleanParam,
+        cleanOwner,
+        this.auth.user()?.id
+      );
+    let resolvedWorld = resolvedWorldData;
 
     if (worldErr || !resolvedWorld) {
       const msg = worldErr ?? 'World not found or access denied.';
@@ -2289,8 +2190,10 @@ export class WorldStore extends SignalStore<WorldState> {
       `Update Member Role (${memberId} -> ${role})`
     );
 
-    const { error } = await this.worldApi.updateWorldTrustedMemberIds(
+    const { error } = await this.worldApi.setWorldMemberRole(
       active.id,
+      memberId,
+      role,
       nextTrustedIds
     );
 
@@ -2298,8 +2201,6 @@ export class WorldStore extends SignalStore<WorldState> {
       this.toast.error(error.message);
       return false;
     }
-
-    await this.worldApi.syncMemberTrustedClearance(active.id, memberId, shouldBeTrusted);
 
     if (targetMember) {
       this.toast.info(
@@ -2339,13 +2240,17 @@ export class WorldStore extends SignalStore<WorldState> {
       `Remove World Member (${memberId})`
     );
 
-    await this.worldApi.updateWorldMembersAndTrustedIdsWithFallback(
+    const { error } = await this.worldApi.removeWorldMemberAtomic(
       active.id,
+      memberId,
       nextMemberIds,
       nextTrustedIds
     );
 
-    await this.worldApi.syncMemberTrustedClearance(active.id, memberId, false, true);
+    if (error) {
+      this.toast.error(error.message);
+      return;
+    }
 
     if (removed) {
       this.toast.info(`Removed @${removed.username} from ${active.name}.`);

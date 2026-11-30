@@ -1,5 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { AuthChangeEvent, AuthError, PostgrestError, Session } from '@supabase/supabase-js';
+import { ProfileRow } from '../supabase/database.types';
 import { SupabaseService } from '../supabase/supabase.service';
 import { UserProfile } from './auth.store';
 
@@ -59,17 +60,17 @@ export class AuthApiService {
       .from('profiles')
       .select('*')
       .eq('id', userId)
-      .maybeSingle();
+      .maybeSingle<ProfileRow>();
 
     if (error || !data) return null;
-    return data as UserProfile;
+    return data;
   }
 
   async upsertProfile(
     basePayload: SaveProfilePayload,
     isPrivate: boolean
   ): Promise<{ data: UserProfile | null; error: PostgrestError | null }> {
-    let { data, error } = await this.supabase
+    const { data, error } = await this.supabase
       .from('profiles')
       .upsert(
         {
@@ -79,20 +80,9 @@ export class AuthApiService {
         { onConflict: 'id' }
       )
       .select('*')
-      .single();
+      .single<ProfileRow>();
 
-    // Graceful fallback if `is_private` column has not been migrated yet
-    if (error && error.message?.includes('is_private')) {
-      const retry = await this.supabase
-        .from('profiles')
-        .upsert(basePayload, { onConflict: 'id' })
-        .select('*')
-        .single();
-      data = retry.data;
-      error = retry.error;
-    }
-
-    return { data: (data as UserProfile | null) ?? null, error };
+    return { data: data ?? null, error };
   }
 
   async fetchProfileByUsername(cleanUsername: string): Promise<UserProfile | null> {
@@ -103,46 +93,45 @@ export class AuthApiService {
       .from('profiles')
       .select('*')
       .ilike('username', cleanUsername)
-      .maybeSingle();
+      .maybeSingle<ProfileRow>();
 
     if (!error && data) {
-      return data as UserProfile;
+      return data;
     }
 
-    // 2. Fallback: check `world_slug_redirects` in case this user recently changed their handle
+    // 2. Single-query relational join fallback via `world_slug_redirects -> worlds -> profiles`
     const redirectRes = await this.supabase
       .from('world_slug_redirects')
-      .select('world_id')
+      .select(
+        'world:worlds!world_slug_redirects_world_id_fkey(owner:profiles!worlds_owner_id_fkey(*))'
+      )
       .ilike('old_username', cleanUsername)
       .order('created_at', { ascending: false })
       .limit(1)
-      .maybeSingle();
+      .maybeSingle<{
+        world: { owner: ProfileRow | ProfileRow[] | null } | null;
+      }>();
 
-    if (!redirectRes.error && redirectRes.data?.world_id) {
-      const worldOwnerRes = await this.supabase
-        .from('worlds')
-        .select('owner_id')
-        .eq('id', redirectRes.data.world_id)
-        .maybeSingle();
-
-      if (worldOwnerRes.data?.owner_id) {
-        return this.fetchProfileById(worldOwnerRes.data.owner_id);
-      }
+    if (!redirectRes.error && redirectRes.data?.world?.owner) {
+      const owner = redirectRes.data.world.owner;
+      return Array.isArray(owner) ? (owner[0] ?? null) : owner;
     }
 
     return null;
   }
 
   async searchProfiles(cleanQuery: string): Promise<UserProfile[]> {
-    if (!cleanQuery) return [];
+    const safeQuery = cleanQuery.replace(/[%_,()]/g, '').trim();
+    if (!safeQuery) return [];
 
     const { data, error } = await this.supabase
       .from('profiles')
       .select('*')
-      .or(`username.ilike.%${cleanQuery}%,display_name.ilike.%${cleanQuery}%`)
-      .limit(8);
+      .or(`username.ilike.%${safeQuery}%,display_name.ilike.%${safeQuery}%`)
+      .limit(8)
+      .returns<ProfileRow[]>();
 
     if (error || !data) return [];
-    return data as UserProfile[];
+    return data;
   }
 }
