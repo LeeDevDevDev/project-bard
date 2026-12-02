@@ -819,7 +819,7 @@
                             Wiki Infobox Sidebar (Optional)
                           </div>
                           <p class="text-xs text-[#52525B]">
-                            Add a portrait/image and custom sections ("Basic Information", "Physical Information"). Any page title mentioned in a value automatically becomes a link!
+                            Add a portrait/image and custom sections ("Basic Information", "Physical Information"). Click <strong>+</strong> beside any value to add multiple lines (e.g. Father &amp; Mother in Relationships), and mention any page title to auto-link it!
                           </p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
@@ -886,7 +886,7 @@
 
                       @if (pageInfobox().length > 0) {
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          @for (section of pageInfobox(); track $index; let secIdx = $index) {
+                          @for (section of pageInfobox(); track section.id; let secIdx = $index) {
                             <div class="bg-white border-[1.5px] border-[#18181B] p-3.5 space-y-3">
                               <!-- Section Header Input -->
                               <div class="flex items-center justify-between gap-2 pb-2 border-b border-[#D6D0C4]">
@@ -903,180 +903,212 @@
                                   (click)="removeInfoboxSection(secIdx)"
                                   class="p-1 text-[#52525B] hover:text-[#DC2626] cursor-pointer shrink-0"
                                   title="Remove section"
+                                  aria-label="Remove section"
                                 >
                                   <app-icon name="x" [size]="14" />
                                 </button>
                               </div>
 
-                              <!-- Field Rows (Label -> Value + Live Search Linker) -->
-                              <div class="space-y-2.5">
-                                @for (field of section.fields; track $index; let fieldIdx = $index) {
-                                  <div class="space-y-1.5">
-                                    <div class="flex items-center gap-1.5">
+                              <!-- Field Rows (Label -> Stacked Multi-Line Values + Live Search Linker) -->
+                              <div class="divide-y divide-[#EAE4DC]">
+                                @for (field of section.fields; track field.id; let fieldIdx = $index) {
+                                  <div class="py-2 first:pt-0 last:pb-0 flex items-start gap-1.5">
+                                    <div class="w-[38%] shrink-0">
                                       <input
                                         type="text"
                                         [ngModel]="field.label"
                                         [ngModelOptions]="{ standalone: true }"
-                                        (ngModelChange)="updateInfoboxField(secIdx, fieldIdx, 'label', $event)"
-                                        placeholder="Label (e.g. Born Date)"
-                                        class="input-tactile py-1 px-2 text-xs font-semibold w-2/5"
+                                        (ngModelChange)="updateInfoboxFieldLabel(secIdx, fieldIdx, $event)"
+                                        placeholder="Label (e.g. Relationships)"
+                                        class="input-tactile block h-7 py-1 px-2 text-xs font-semibold w-full"
                                       />
-                                      <div class="relative flex-1">
-                                        <input
-                                          type="text"
-                                          [ngModel]="field.value"
-                                          [ngModelOptions]="{ standalone: true }"
-                                          (ngModelChange)="updateInfoboxField(secIdx, fieldIdx, 'value', $event)"
-                                          (keydown)="onInfoboxValueKeydown($event, secIdx, fieldIdx, field.value)"
-                                          (focus)="focusedInfoboxField.set({ secIdx, fieldIdx }); infoboxHighlightIndex.set(0)"
-                                          (blur)="focusedInfoboxField.set(null)"
-                                          placeholder="Value (type to search & link pages)"
-                                          class="input-tactile py-1 px-2 text-xs w-full"
-                                        />
-
-                                        <!-- Live Inline Search Matches while typing in Value input -->
-                                        @if (
-                                          focusedInfoboxField()?.secIdx === secIdx &&
-                                          focusedInfoboxField()?.fieldIdx === fieldIdx &&
-                                          !(
-                                            activeInfoboxLinkPicker()?.secIdx === secIdx &&
-                                            activeInfoboxLinkPicker()?.fieldIdx === fieldIdx
-                                          ) &&
-                                          inlineInfoboxMatches(field.value).length > 0
-                                        ) {
-                                          <div class="absolute left-0 right-0 top-full mt-1 z-30 bg-[#FAF8F5] border-[1.5px] border-[#18181B] shadow-[3px_3px_0px_#18181B] divide-y divide-[#D6D0C4]">
-                                            <div class="px-2 py-1 bg-[#EAE4DC] text-[10px] font-mono font-bold uppercase text-[#52525B] flex items-center justify-between">
-                                              <span>Matching Wiki Pages</span>
-                                              <span>↑/↓ + Enter</span>
-                                            </div>
-                                            @for (target of inlineInfoboxMatches(field.value); track target.id; let idx = $index) {
-                                              <button
-                                                type="button"
-                                                (mouseenter)="infoboxHighlightIndex.set(idx)"
-                                                (mousedown)="$event.preventDefault(); insertPageLinkIntoInfoboxField(secIdx, fieldIdx, target.title, true)"
-                                                [class]="
-                                                  idx === infoboxHighlightIndex()
-                                                    ? 'w-full text-left px-2.5 py-1.5 text-xs bg-[#1E40AF] text-white flex items-center justify-between gap-2 cursor-pointer transition'
-                                                    : 'w-full text-left px-2.5 py-1.5 text-xs hover:bg-[#1E40AF] hover:text-white flex items-center justify-between gap-2 cursor-pointer transition'
-                                                "
-                                              >
-                                                <span class="font-bold truncate inline-flex items-center gap-1">
-                                                  <app-icon name="link" [size]="11" />
-                                                  <span>{{ target.title }}</span>
-                                                </span>
-                                                <span class="px-1.5 py-0.2 bg-[#EAE4DC] text-[#18181B] text-[10px] font-mono font-bold uppercase shrink-0">
-                                                  {{ target.category }}
-                                                </span>
-                                              </button>
-                                            }
-                                          </div>
-                                        }
-                                      </div>
-                                      <button
-                                        type="button"
-                                        (click)="toggleInfoboxLinkPicker(secIdx, fieldIdx)"
-                                        [class]="
-                                          activeInfoboxLinkPicker()?.secIdx === secIdx &&
-                                          activeInfoboxLinkPicker()?.fieldIdx === fieldIdx
-                                            ? 'p-1.5 border border-[#18181B] bg-[#1E40AF] text-white cursor-pointer shrink-0'
-                                            : 'p-1.5 border border-[#18181B] bg-[#EAE4DC] text-[#1E40AF] hover:bg-[#1E40AF] hover:text-white cursor-pointer shrink-0'
-                                        "
-                                        title="Search & link a Wiki Page"
-                                      >
-                                        <app-icon name="link" [size]="12" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        (click)="removeInfoboxField(secIdx, fieldIdx)"
-                                        class="p-1 text-[#52525B] hover:text-[#DC2626] cursor-pointer shrink-0"
-                                        title="Remove row"
-                                      >
-                                        <app-icon name="x" [size]="13" />
-                                      </button>
                                     </div>
 
-                                    <!-- Linked Page Chips for this Row -->
-                                    @if (extractLinkedPagesFromValue(field.value).length > 0) {
-                                      <div class="flex flex-wrap items-center gap-1 pl-1">
-                                        <span class="text-[10px] font-mono uppercase text-[#52525B]">Linked:</span>
-                                        @for (linkedTitle of extractLinkedPagesFromValue(field.value); track linkedTitle) {
-                                          <span class="px-1.5 py-0.5 bg-[#EFF6FF] border border-[#1E40AF] text-[11px] font-bold text-[#1E40AF] inline-flex items-center gap-1">
-                                            <app-icon name="link" [size]="10" />
-                                            <span>{{ linkedTitle }}</span>
+                                    <div class="flex-1 min-w-0 space-y-1.5">
+                                      @for (line of field.lines; track line.id; let lineIdx = $index) {
+                                        <div class="space-y-1">
+                                          <div class="flex items-center gap-1">
+                                            <div class="relative flex-1 min-w-0">
+                                              <input
+                                                type="text"
+                                                [attr.id]="'infobox-line-input-' + line.id"
+                                                [ngModel]="line.value"
+                                                [ngModelOptions]="{ standalone: true }"
+                                                (ngModelChange)="updateInfoboxFieldLine(secIdx, fieldIdx, lineIdx, $event)"
+                                                (keydown)="onInfoboxValueKeydown($event, secIdx, fieldIdx, lineIdx, line.value)"
+                                                (focus)="focusedInfoboxField.set({ secIdx, fieldIdx, lineIdx }); infoboxHighlightIndex.set(0)"
+                                                (blur)="focusedInfoboxField.set(null)"
+                                                [placeholder]="
+                                                  lineIdx === 0
+                                                    ? 'Value (type to search & link pages)'
+                                                    : 'Additional item (e.g. Mother, alias...)'
+                                                "
+                                                class="input-tactile block h-7 py-1 px-2 text-xs w-full"
+                                              />
+
+                                              <!-- Live Inline Search Matches while typing in Value input -->
+                                              @if (
+                                                focusedInfoboxField()?.secIdx === secIdx &&
+                                                focusedInfoboxField()?.fieldIdx === fieldIdx &&
+                                                focusedInfoboxField()?.lineIdx === lineIdx &&
+                                                !(
+                                                  activeInfoboxLinkPicker()?.secIdx === secIdx &&
+                                                  activeInfoboxLinkPicker()?.fieldIdx === fieldIdx &&
+                                                  activeInfoboxLinkPicker()?.lineIdx === lineIdx
+                                                ) &&
+                                                inlineInfoboxMatches(line.value).length > 0
+                                              ) {
+                                                <div class="absolute left-0 right-0 top-full mt-1 z-30 bg-[#FAF8F5] border-[1.5px] border-[#18181B] shadow-[3px_3px_0px_#18181B] divide-y divide-[#D6D0C4]">
+                                                  <div class="px-2 py-1 bg-[#EAE4DC] text-[10px] font-mono font-bold uppercase text-[#52525B] flex items-center justify-between">
+                                                    <span>Matching Wiki Pages</span>
+                                                    <span>↑/↓ + Enter</span>
+                                                  </div>
+                                                  @for (target of inlineInfoboxMatches(line.value); track target.id; let idx = $index) {
+                                                    <button
+                                                      type="button"
+                                                      (mouseenter)="infoboxHighlightIndex.set(idx)"
+                                                      (mousedown)="$event.preventDefault(); insertPageLinkIntoInfoboxField(secIdx, fieldIdx, lineIdx, target.title, true)"
+                                                      [class]="
+                                                        idx === infoboxHighlightIndex()
+                                                          ? 'w-full text-left px-2.5 py-1.5 text-xs bg-[#1E40AF] text-white flex items-center justify-between gap-2 cursor-pointer transition'
+                                                          : 'w-full text-left px-2.5 py-1.5 text-xs hover:bg-[#1E40AF] hover:text-white flex items-center justify-between gap-2 cursor-pointer transition'
+                                                      "
+                                                    >
+                                                      <span class="font-bold truncate inline-flex items-center gap-1">
+                                                        <app-icon name="link" [size]="11" />
+                                                        <span>{{ target.title }}</span>
+                                                      </span>
+                                                      <span class="px-1.5 py-0.2 bg-[#EAE4DC] text-[#18181B] text-[10px] font-mono font-bold uppercase shrink-0">
+                                                        {{ target.category }}
+                                                      </span>
+                                                    </button>
+                                                  }
+                                                </div>
+                                              }
+                                            </div>
                                             <button
                                               type="button"
-                                              (click)="removeLinkedPageFromInfoboxField(secIdx, fieldIdx, linkedTitle)"
-                                              class="hover:text-[#DC2626] cursor-pointer inline-flex items-center"
-                                              title="Remove link"
+                                              (click)="toggleInfoboxLinkPicker(secIdx, fieldIdx, lineIdx)"
+                                              [class]="
+                                                activeInfoboxLinkPicker()?.secIdx === secIdx &&
+                                                activeInfoboxLinkPicker()?.fieldIdx === fieldIdx &&
+                                                activeInfoboxLinkPicker()?.lineIdx === lineIdx
+                                                  ? 'h-7 w-7 inline-flex items-center justify-center border-[1.5px] border-[#18181B] bg-[#1E40AF] text-white cursor-pointer shrink-0 transition'
+                                                  : 'h-7 w-7 inline-flex items-center justify-center border-[1.5px] border-[#18181B] bg-[#EAE4DC] text-[#1E40AF] hover:bg-[#1E40AF] hover:text-white cursor-pointer shrink-0 transition'
+                                              "
+                                              title="Search & link a Wiki Page"
+                                              aria-label="Search and link a Wiki Page"
                                             >
-                                              <app-icon name="x" [size]="10" />
+                                              <app-icon name="link" [size]="12" />
                                             </button>
-                                          </span>
-                                        }
-                                      </div>
-                                    }
+                                            <button
+                                              type="button"
+                                              (click)="addInfoboxFieldLine(secIdx, fieldIdx, lineIdx)"
+                                              class="h-7 w-7 inline-flex items-center justify-center border-[1.5px] border-[#18181B] bg-[#FAF8F5] text-[#18181B] hover:bg-[#1E40AF] hover:text-white cursor-pointer shrink-0 transition"
+                                              title="Add another line to this field"
+                                              aria-label="Add another line to this field"
+                                            >
+                                              <app-icon name="plus" [size]="12" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              (click)="removeInfoboxFieldLine(secIdx, fieldIdx, lineIdx)"
+                                              class="h-7 w-6 inline-flex items-center justify-center text-[#52525B] hover:text-[#DC2626] cursor-pointer shrink-0 transition"
+                                              [attr.title]="field.lines.length > 1 ? 'Remove line' : 'Remove row'"
+                                              [attr.aria-label]="field.lines.length > 1 ? 'Remove line' : 'Remove row'"
+                                            >
+                                              <app-icon name="x" [size]="13" />
+                                            </button>
+                                          </div>
 
-                                    <!-- Search-Driven Wiki Page Link Picker for this Infobox Row -->
-                                    @if (
-                                      activeInfoboxLinkPicker()?.secIdx === secIdx &&
-                                      activeInfoboxLinkPicker()?.fieldIdx === fieldIdx
-                                    ) {
-                                      <div class="p-2.5 bg-[#EAE4DC] border border-[#18181B] space-y-2">
-                                        <div class="flex items-center justify-between text-[11px] font-bold text-[#18181B]">
-                                          <span>Search Wiki Page to link in "{{ field.label || 'Field' }}" (↑/↓ + Enter):</span>
-                                          <button
-                                            type="button"
-                                            (click)="activeInfoboxLinkPicker.set(null)"
-                                            class="text-[#52525B] hover:text-[#18181B] cursor-pointer"
-                                          >
-                                            <app-icon name="x" [size]="12" />
-                                          </button>
-                                        </div>
-
-                                        <div class="input-group-tactile flex items-center px-2 bg-white">
-                                          <app-icon name="search" [size]="12" class="text-[#52525B] shrink-0" />
-                                          <input
-                                            type="text"
-                                            [ngModel]="infoboxLinkSearchQuery()"
-                                            [ngModelOptions]="{ standalone: true }"
-                                            (ngModelChange)="onInfoboxPickerSearchChange($event)"
-                                            (keydown)="onInfoboxPickerSearchKeydown($event, secIdx, fieldIdx)"
-                                            placeholder="Type page title or category to search..."
-                                            class="w-full py-1 pl-2 text-xs text-[#18181B] bg-transparent focus:outline-none"
-                                          />
-                                        </div>
-
-                                        @if (infoboxLinkSearchQuery().trim()) {
-                                          <div class="max-h-36 overflow-y-auto divide-y divide-[#D6D0C4] border border-[#18181B] bg-white">
-                                            @for (target of filteredInfoboxLinkTargets(); track target.id; let idx = $index) {
-                                              <button
-                                                type="button"
-                                                (mouseenter)="infoboxHighlightIndex.set(idx)"
-                                                (click)="insertPageLinkIntoInfoboxField(secIdx, fieldIdx, target.title)"
-                                                [class]="
-                                                  idx === infoboxHighlightIndex()
-                                                    ? 'w-full text-left px-2.5 py-1.5 text-xs bg-[#1E40AF] text-white flex items-center justify-between gap-2 cursor-pointer transition'
-                                                    : 'w-full text-left px-2.5 py-1.5 text-xs hover:bg-[#1E40AF] hover:text-white flex items-center justify-between gap-2 cursor-pointer transition'
-                                                "
-                                              >
-                                                <span class="font-bold truncate">{{ target.title }}</span>
-                                                <span class="px-1.5 py-0.2 bg-[#EAE4DC] text-[#18181B] text-[10px] font-mono font-bold uppercase shrink-0">
-                                                  {{ target.category }}
+                                          <!-- Linked Page Chips for this Line -->
+                                          @if (extractLinkedPagesFromValue(line.value).length > 0) {
+                                            <div class="flex flex-wrap items-center gap-1 pl-0.5">
+                                              <span class="text-[10px] font-mono uppercase text-[#52525B]">Linked:</span>
+                                              @for (linkedTitle of extractLinkedPagesFromValue(line.value); track linkedTitle) {
+                                                <span class="px-1.5 py-0.5 bg-[#EFF6FF] border border-[#1E40AF] text-[11px] font-bold text-[#1E40AF] inline-flex items-center gap-1">
+                                                  <app-icon name="link" [size]="10" />
+                                                  <span>{{ linkedTitle }}</span>
+                                                  <button
+                                                    type="button"
+                                                    (click)="removeLinkedPageFromInfoboxField(secIdx, fieldIdx, lineIdx, linkedTitle)"
+                                                    class="hover:text-[#DC2626] cursor-pointer inline-flex items-center"
+                                                    title="Remove link"
+                                                    aria-label="Remove link"
+                                                  >
+                                                    <app-icon name="x" [size]="10" />
+                                                  </button>
                                                 </span>
-                                              </button>
-                                            } @empty {
-                                              <div class="p-2 text-xs text-[#52525B] text-center">
-                                                No matching pages found for "{{ infoboxLinkSearchQuery() }}".
+                                              }
+                                            </div>
+                                          }
+
+                                          <!-- Search-Driven Wiki Page Link Picker for this Line -->
+                                          @if (
+                                            activeInfoboxLinkPicker()?.secIdx === secIdx &&
+                                            activeInfoboxLinkPicker()?.fieldIdx === fieldIdx &&
+                                            activeInfoboxLinkPicker()?.lineIdx === lineIdx
+                                          ) {
+                                            <div class="p-2.5 bg-[#EAE4DC] border border-[#18181B] space-y-2">
+                                              <div class="flex items-center justify-between text-[11px] font-bold text-[#18181B]">
+                                                <span>Search Wiki Page to link in "{{ field.label || 'Field' }}" (↑/↓ + Enter):</span>
+                                                <button
+                                                  type="button"
+                                                  (click)="activeInfoboxLinkPicker.set(null)"
+                                                  class="text-[#52525B] hover:text-[#18181B] cursor-pointer"
+                                                  aria-label="Close link picker"
+                                                >
+                                                  <app-icon name="x" [size]="12" />
+                                                </button>
                                               </div>
-                                            }
-                                          </div>
-                                        } @else {
-                                          <div class="text-[11px] text-[#52525B] font-mono">
-                                            Type above to search pages across this World.
-                                          </div>
-                                        }
-                                      </div>
-                                    }
+
+                                              <div class="input-group-tactile flex items-center px-2 bg-white">
+                                                <app-icon name="search" [size]="12" class="text-[#52525B] shrink-0" />
+                                                <input
+                                                  type="text"
+                                                  [ngModel]="infoboxLinkSearchQuery()"
+                                                  [ngModelOptions]="{ standalone: true }"
+                                                  (ngModelChange)="onInfoboxPickerSearchChange($event)"
+                                                  (keydown)="onInfoboxPickerSearchKeydown($event, secIdx, fieldIdx, lineIdx)"
+                                                  placeholder="Type page title or category to search..."
+                                                  class="w-full py-1 pl-2 text-xs text-[#18181B] bg-transparent focus:outline-none"
+                                                />
+                                              </div>
+
+                                              @if (infoboxLinkSearchQuery().trim()) {
+                                                <div class="max-h-36 overflow-y-auto divide-y divide-[#D6D0C4] border border-[#18181B] bg-white">
+                                                  @for (target of filteredInfoboxLinkTargets(); track target.id; let idx = $index) {
+                                                    <button
+                                                      type="button"
+                                                      (mouseenter)="infoboxHighlightIndex.set(idx)"
+                                                      (click)="insertPageLinkIntoInfoboxField(secIdx, fieldIdx, lineIdx, target.title)"
+                                                      [class]="
+                                                        idx === infoboxHighlightIndex()
+                                                          ? 'w-full text-left px-2.5 py-1.5 text-xs bg-[#1E40AF] text-white flex items-center justify-between gap-2 cursor-pointer transition'
+                                                          : 'w-full text-left px-2.5 py-1.5 text-xs hover:bg-[#1E40AF] hover:text-white flex items-center justify-between gap-2 cursor-pointer transition'
+                                                      "
+                                                    >
+                                                      <span class="font-bold truncate">{{ target.title }}</span>
+                                                      <span class="px-1.5 py-0.2 bg-[#EAE4DC] text-[#18181B] text-[10px] font-mono font-bold uppercase shrink-0">
+                                                        {{ target.category }}
+                                                      </span>
+                                                    </button>
+                                                  } @empty {
+                                                    <div class="p-2 text-xs text-[#52525B] text-center">
+                                                      No matching pages found for "{{ infoboxLinkSearchQuery() }}".
+                                                    </div>
+                                                  }
+                                                </div>
+                                              } @else {
+                                                <div class="text-[11px] text-[#52525B] font-mono">
+                                                  Type above to search pages across this World.
+                                                </div>
+                                              }
+                                            </div>
+                                          }
+                                        </div>
+                                      }
+                                    </div>
                                   </div>
                                 }
                               </div>
@@ -2117,23 +2149,39 @@
                         </div>
                       }
 
-                      <!-- Infobox Sections (with clickable Wiki Links inside values!) -->
-                      @for (section of activePageVisibleInfobox(); track section.title) {
+                      <!-- Infobox Sections (with clickable Wiki Links & multi-line items inside values!) -->
+                      @for (section of activePageVisibleInfobox(); track $index) {
                         <div>
                           <div class="px-3.5 py-1.5 bg-[#EAE4DC] border-y border-[#18181B] font-display text-xs text-[#18181B] uppercase tracking-wide">
                             {{ section.title }}
                           </div>
                           <dl class="divide-y divide-[#D6D0C4] text-xs">
-                            @for (field of section.fields; track field.label) {
+                            @for (field of section.fields; track $index) {
+                              @let lines = getInfoboxFieldLines(field);
                               <div class="px-3.5 py-2 grid grid-cols-12 gap-2 items-baseline bg-white">
                                 <dt class="col-span-5 font-bold text-[#52525B]">
                                   {{ field.label }}
                                 </dt>
                                 <dd
                                   (click)="onProseClick($event)"
-                                  [innerHTML]="renderInfoboxValueHtml(field.value)"
                                   class="col-span-7 font-semibold text-[#18181B] break-words"
-                                ></dd>
+                                >
+                                  @if (lines.length > 1) {
+                                    <ul class="space-y-1 list-none p-0 m-0">
+                                      @for (line of lines; track $index) {
+                                        <li
+                                          [innerHTML]="renderInfoboxValueHtml(line)"
+                                          class="leading-snug"
+                                        ></li>
+                                      }
+                                    </ul>
+                                  } @else if (lines.length === 1) {
+                                    <div
+                                      [innerHTML]="renderInfoboxValueHtml(lines[0])"
+                                      class="leading-snug"
+                                    ></div>
+                                  }
+                                </dd>
                               </div>
                             }
                           </dl>

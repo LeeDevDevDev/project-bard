@@ -8,12 +8,36 @@ import { AlertComponent } from '../../shared/ui/alert';
 import { FolioEditorComponent, WikiLinkTarget } from '../../shared/ui/folio-editor';
 import { IconComponent, IconName } from '../../shared/ui/icon';
 import { UserMenuComponent } from '../../shared/ui/user-menu';
-import { CategoryGroup, InfoboxSection, slugify, WorldPageRecord, WorldStore } from './world.store';
+import {
+  CategoryGroup,
+  InfoboxField,
+  InfoboxSection,
+  slugify,
+  WorldPageRecord,
+  WorldStore,
+} from './world.store';
 
 export interface TocItem {
   id: string;
   text: string;
   level: 1 | 2 | 3;
+}
+
+export interface ComposerInfoboxLine {
+  id: number;
+  value: string;
+}
+
+export interface ComposerInfoboxField {
+  id: number;
+  label: string;
+  lines: ComposerInfoboxLine[];
+}
+
+export interface ComposerInfoboxSection {
+  id: number;
+  title: string;
+  fields: ComposerInfoboxField[];
 }
 
 @Component({
@@ -80,11 +104,20 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
   readonly pageSecretContent = signal('');
   readonly pageInfoboxImageUrl = signal('');
   readonly pageInfoboxImageCaption = signal('');
-  readonly pageInfobox = signal<InfoboxSection[]>([]);
+  readonly pageInfobox = signal<ComposerInfoboxSection[]>([]);
   readonly isUploadingInfoboxImage = signal(false);
-  readonly activeInfoboxLinkPicker = signal<{ secIdx: number; fieldIdx: number } | null>(null);
+  readonly activeInfoboxLinkPicker = signal<{
+    secIdx: number;
+    fieldIdx: number;
+    lineIdx: number;
+  } | null>(null);
   readonly infoboxLinkSearchQuery = signal('');
-  readonly focusedInfoboxField = signal<{ secIdx: number; fieldIdx: number } | null>(null);
+  readonly focusedInfoboxField = signal<{
+    secIdx: number;
+    fieldIdx: number;
+    lineIdx: number;
+  } | null>(null);
+  private nextInfoboxNodeId = 1;
   readonly pageIsPrivate = signal(false);
   readonly pageIsDraft = signal(false);
   readonly isTogglingDraftStatus = signal(false);
@@ -480,6 +513,17 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
   });
 
   /**
+   * Returns cleaned non-empty lines for an Infobox field (supports both `values[]` and `\n`-separated `value`).
+   */
+  getInfoboxFieldLines(field: InfoboxField): string[] {
+    const rawLines =
+      Array.isArray(field.values) && field.values.length > 0
+        ? field.values
+        : (field.value ?? '').split(/\r?\n/);
+    return rawLines.map((line) => line.trim()).filter(Boolean);
+  }
+
+  /**
    * Non-empty Infobox sections for the currently viewed Wiki Page.
    */
   readonly activePageVisibleInfobox = computed<InfoboxSection[]>(() => {
@@ -488,7 +532,9 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
     return page.infobox
       .map((sec) => ({
         title: (sec.title || 'Information').trim(),
-        fields: (sec.fields ?? []).filter((f) => f.label?.trim() && f.value?.trim()),
+        fields: (sec.fields ?? []).filter(
+          (f) => f.label?.trim() && this.getInfoboxFieldLines(f).length > 0
+        ),
       }))
       .filter((sec) => sec.fields.length > 0);
   });
@@ -751,8 +797,10 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
       );
     }
 
-    // Restore tokens
-    const finalHtml = text.replace(/@@WIKITOKEN_(\d+)@@/g, (_m, idxStr) => tokens[Number(idxStr)] ?? '');
+    // Restore tokens and preserve any line breaks
+    const finalHtml = text
+      .replace(/@@WIKITOKEN_(\d+)@@/g, (_m, idxStr) => tokens[Number(idxStr)] ?? '')
+      .replace(/\r?\n/g, '<br>');
     return this.sanitizer.bypassSecurityTrustHtml(finalHtml);
   }
 
@@ -978,10 +1026,22 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
     this.pageInfobox.set(
       existingInfobox
         .filter((sec) => (sec.fields ?? []).length > 0 || sec.title !== '__portrait__')
-        .map((sec) => ({
-          title: sec.title === '__portrait__' ? 'Basic Information' : sec.title,
-          fields: (sec.fields ?? []).map((f) => ({ label: f.label, value: f.value })),
-        }))
+        .map((sec) => {
+          const parsedFields = (sec.fields ?? []).map((f) => {
+            const rawLines =
+              Array.isArray(f.values) && f.values.length > 0
+                ? f.values
+                : (f.value ?? '').split(/\r?\n/);
+            return {
+              label: f.label ?? '',
+              values: rawLines.length > 0 ? [...rawLines] : [''],
+            };
+          });
+          return this.createComposerSection(
+            sec.title === '__portrait__' ? 'Basic Information' : sec.title,
+            parsedFields
+          );
+        })
     );
     this.activeInfoboxLinkPicker.set(null);
     this.pageIsPrivate.set(page.is_private);
@@ -1148,20 +1208,44 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
     }
   }
 
+  private allocateInfoboxNodeId(): number {
+    return this.nextInfoboxNodeId++;
+  }
+
+  private createComposerLine(value = ''): ComposerInfoboxLine {
+    return { id: this.allocateInfoboxNodeId(), value };
+  }
+
+  private createComposerField(label = '', values: string[] = ['']): ComposerInfoboxField {
+    const normalized = values.length > 0 ? values : [''];
+    return {
+      id: this.allocateInfoboxNodeId(),
+      label,
+      lines: normalized.map((v) => this.createComposerLine(v)),
+    };
+  }
+
+  private createComposerSection(
+    title: string,
+    fields: { label: string; values?: string[] }[]
+  ): ComposerInfoboxSection {
+    return {
+      id: this.allocateInfoboxNodeId(),
+      title,
+      fields: fields.map((f) => this.createComposerField(f.label, f.values ?? [''])),
+    };
+  }
+
   addInfoboxSection(defaultTitle = 'Basic Information'): void {
     this.pageInfobox.update((sections) => [
       ...sections,
-      {
-        title: defaultTitle,
-        fields: [
-          { label: '', value: '' },
-          { label: '', value: '' },
-        ],
-      },
+      this.createComposerSection(defaultTitle, [{ label: '' }, { label: '' }]),
     ]);
   }
 
   removeInfoboxSection(sectionIndex: number): void {
+    this.activeInfoboxLinkPicker.set(null);
+    this.focusedInfoboxField.set(null);
     this.pageInfobox.update((sections) => sections.filter((_, i) => i !== sectionIndex));
   }
 
@@ -1175,13 +1259,15 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
     this.pageInfobox.update((sections) =>
       sections.map((sec, i) =>
         i === sectionIndex
-          ? { ...sec, fields: [...sec.fields, { label: '', value: '' }] }
+          ? { ...sec, fields: [...sec.fields, this.createComposerField()] }
           : sec
       )
     );
   }
 
   removeInfoboxField(sectionIndex: number, fieldIndex: number): void {
+    this.activeInfoboxLinkPicker.set(null);
+    this.focusedInfoboxField.set(null);
     this.pageInfobox.update((sections) =>
       sections.map((sec, i) =>
         i === sectionIndex
@@ -1191,26 +1277,111 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
     );
   }
 
-  updateInfoboxField(
+  addInfoboxFieldLine(
     sectionIndex: number,
     fieldIndex: number,
-    key: 'label' | 'value',
+    afterLineIndex?: number
+  ): void {
+    const newLine = this.createComposerLine('');
+    this.pageInfobox.update((sections) =>
+      sections.map((sec, i) => {
+        if (i !== sectionIndex) return sec;
+        return {
+          ...sec,
+          fields: sec.fields.map((f, fi) => {
+            if (fi !== fieldIndex) return f;
+            const insertAt =
+              afterLineIndex !== undefined &&
+              afterLineIndex >= 0 &&
+              afterLineIndex < f.lines.length
+                ? afterLineIndex + 1
+                : f.lines.length;
+            const nextLines = [
+              ...f.lines.slice(0, insertAt),
+              newLine,
+              ...f.lines.slice(insertAt),
+            ];
+            return { ...f, lines: nextLines };
+          }),
+        };
+      })
+    );
+    if (typeof document !== 'undefined') {
+      setTimeout(() => {
+        document.getElementById(`infobox-line-input-${newLine.id}`)?.focus();
+      }, 0);
+    }
+  }
+
+  removeInfoboxFieldLine(sectionIndex: number, fieldIndex: number, lineIndex: number): void {
+    const field = this.pageInfobox()[sectionIndex]?.fields[fieldIndex];
+    if (!field) return;
+    if (field.lines.length <= 1) {
+      this.removeInfoboxField(sectionIndex, fieldIndex);
+      return;
+    }
+    this.activeInfoboxLinkPicker.set(null);
+    this.focusedInfoboxField.set(null);
+    this.pageInfobox.update((sections) =>
+      sections.map((sec, i) =>
+        i === sectionIndex
+          ? {
+              ...sec,
+              fields: sec.fields.map((f, fi) =>
+                fi === fieldIndex
+                  ? { ...f, lines: f.lines.filter((_, li) => li !== lineIndex) }
+                  : f
+              ),
+            }
+          : sec
+      )
+    );
+  }
+
+  updateInfoboxFieldLabel(sectionIndex: number, fieldIndex: number, label: string): void {
+    this.pageInfobox.update((sections) =>
+      sections.map((sec, i) =>
+        i === sectionIndex
+          ? {
+              ...sec,
+              fields: sec.fields.map((f, fi) => (fi === fieldIndex ? { ...f, label } : f)),
+            }
+          : sec
+      )
+    );
+  }
+
+  updateInfoboxFieldLine(
+    sectionIndex: number,
+    fieldIndex: number,
+    lineIndex: number,
     val: string
   ): void {
-    if (key === 'value') {
-      this.focusedInfoboxField.set({ secIdx: sectionIndex, fieldIdx: fieldIndex });
-      this.infoboxHighlightIndex.set(0);
-      const draft = this.getTrailingDraftSegment(val);
-      if (draft.length >= 2) {
-        void this.worldStore.searchPagesForWikiLink(draft);
-      }
+    this.focusedInfoboxField.set({
+      secIdx: sectionIndex,
+      fieldIdx: fieldIndex,
+      lineIdx: lineIndex,
+    });
+    this.infoboxHighlightIndex.set(0);
+    const draft = this.getTrailingDraftSegment(val);
+    if (draft.length >= 2) {
+      void this.worldStore.searchPagesForWikiLink(draft);
     }
     this.pageInfobox.update((sections) =>
       sections.map((sec, i) =>
         i === sectionIndex
           ? {
               ...sec,
-              fields: sec.fields.map((f, fi) => (fi === fieldIndex ? { ...f, [key]: val } : f)),
+              fields: sec.fields.map((f, fi) =>
+                fi === fieldIndex
+                  ? {
+                      ...f,
+                      lines: f.lines.map((line, li) =>
+                        li === lineIndex ? { ...line, value: val } : line
+                      ),
+                    }
+                  : f
+              ),
             }
           : sec
       )
@@ -1223,6 +1394,7 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
     event: KeyboardEvent,
     secIdx: number,
     fieldIdx: number,
+    lineIdx: number,
     rawValue: string
   ): void {
     const matches = this.inlineInfoboxMatches(rawValue);
@@ -1244,7 +1416,7 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
       const idx = Math.min(this.infoboxHighlightIndex(), matches.length - 1);
       const chosen = matches[idx];
       if (chosen) {
-        this.insertPageLinkIntoInfoboxField(secIdx, fieldIdx, chosen.title, true);
+        this.insertPageLinkIntoInfoboxField(secIdx, fieldIdx, lineIdx, chosen.title, true);
       }
     } else if (event.key === 'Escape') {
       event.preventDefault();
@@ -1263,7 +1435,8 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
   onInfoboxPickerSearchKeydown(
     event: KeyboardEvent,
     secIdx: number,
-    fieldIdx: number
+    fieldIdx: number,
+    lineIdx: number
   ): void {
     const matches = this.filteredInfoboxLinkTargets();
     if (event.key === 'Escape') {
@@ -1289,9 +1462,26 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
       const idx = Math.min(this.infoboxHighlightIndex(), matches.length - 1);
       const chosen = matches[idx];
       if (chosen) {
-        this.insertPageLinkIntoInfoboxField(secIdx, fieldIdx, chosen.title);
+        this.insertPageLinkIntoInfoboxField(secIdx, fieldIdx, lineIdx, chosen.title);
       }
     }
+  }
+
+  private findLastValueSeparatorIndex(val: string): number {
+    let best = val.lastIndexOf(',');
+    for (let i = val.length - 1; i >= 0; i--) {
+      if (val[i] === ':') {
+        const after = val.slice(i + 1);
+        const before = val.slice(0, i);
+        if (!after.startsWith('//') && !before.endsWith('#page')) {
+          if (i > best) {
+            best = i;
+          }
+          break;
+        }
+      }
+    }
+    return best;
   }
 
   private getTrailingDraftSegment(rawValue: string): string {
@@ -1304,8 +1494,8 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
     if (val.trimEnd().endsWith(']]')) {
       return '';
     }
-    const lastCommaIdx = val.lastIndexOf(',');
-    return (lastCommaIdx !== -1 ? val.slice(lastCommaIdx + 1) : val).trim();
+    const sepIdx = this.findLastValueSeparatorIndex(val);
+    return (sepIdx !== -1 ? val.slice(sepIdx + 1) : val).trim();
   }
 
   /**
@@ -1330,26 +1520,29 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
       .slice(0, 5);
   }
 
-  toggleInfoboxLinkPicker(secIdx: number, fieldIdx: number): void {
+  toggleInfoboxLinkPicker(secIdx: number, fieldIdx: number, lineIdx: number): void {
     const curr = this.activeInfoboxLinkPicker();
-    if (curr && curr.secIdx === secIdx && curr.fieldIdx === fieldIdx) {
+    if (curr && curr.secIdx === secIdx && curr.fieldIdx === fieldIdx && curr.lineIdx === lineIdx) {
       this.activeInfoboxLinkPicker.set(null);
       this.infoboxLinkSearchQuery.set('');
     } else {
-      const currentVal = this.pageInfobox()[secIdx]?.fields[fieldIdx]?.value ?? '';
+      const currentVal =
+        this.pageInfobox()[secIdx]?.fields[fieldIdx]?.lines[lineIdx]?.value ?? '';
       this.infoboxLinkSearchQuery.set(this.getTrailingDraftSegment(currentVal));
       this.infoboxHighlightIndex.set(0);
-      this.activeInfoboxLinkPicker.set({ secIdx, fieldIdx });
+      this.activeInfoboxLinkPicker.set({ secIdx, fieldIdx, lineIdx });
     }
   }
 
   insertPageLinkIntoInfoboxField(
     secIdx: number,
     fieldIdx: number,
+    lineIdx: number,
     targetTitle: string,
     fromInlineAutocomplete = false
   ): void {
-    const currentVal = this.pageInfobox()[secIdx]?.fields[fieldIdx]?.value ?? '';
+    const currentVal =
+      this.pageInfobox()[secIdx]?.fields[fieldIdx]?.lines[lineIdx]?.value ?? '';
     const linkToken = `[[${targetTitle}]]`;
 
     const unclosedBracketIdx = currentVal.lastIndexOf('[[');
@@ -1369,15 +1562,22 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
           targetTitle.toLowerCase().includes(trailingDraft.toLowerCase()));
 
       if (shouldReplaceTrailing) {
-        const lastCommaIdx = currentVal.lastIndexOf(',');
-        const prefix = lastCommaIdx !== -1 ? currentVal.slice(0, lastCommaIdx).trim() : '';
-        nextVal = prefix ? `${prefix}, ${linkToken}` : linkToken;
+        const sepIdx = this.findLastValueSeparatorIndex(currentVal);
+        const prefixWithSep = sepIdx !== -1 ? currentVal.slice(0, sepIdx + 1).trim() : '';
+        nextVal = prefixWithSep ? `${prefixWithSep} ${linkToken}` : linkToken;
       } else {
-        nextVal = currentVal.trim() ? `${currentVal.trim()}, ${linkToken}` : linkToken;
+        const trimmed = currentVal.trim();
+        if (!trimmed) {
+          nextVal = linkToken;
+        } else if (/[:\-–—,(]$/.test(trimmed)) {
+          nextVal = `${trimmed} ${linkToken}`;
+        } else {
+          nextVal = `${trimmed}, ${linkToken}`;
+        }
       }
     }
 
-    this.updateInfoboxField(secIdx, fieldIdx, 'value', nextVal);
+    this.updateInfoboxFieldLine(secIdx, fieldIdx, lineIdx, nextVal);
     this.activeInfoboxLinkPicker.set(null);
     this.infoboxLinkSearchQuery.set('');
     this.infoboxHighlightIndex.set(0);
@@ -1397,97 +1597,83 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
     return matches;
   }
 
-  removeLinkedPageFromInfoboxField(secIdx: number, fieldIdx: number, pageTitle: string): void {
-    const currentVal = this.pageInfobox()[secIdx]?.fields[fieldIdx]?.value ?? '';
+  removeLinkedPageFromInfoboxField(
+    secIdx: number,
+    fieldIdx: number,
+    lineIdx: number,
+    pageTitle: string
+  ): void {
+    const currentVal =
+      this.pageInfobox()[secIdx]?.fields[fieldIdx]?.lines[lineIdx]?.value ?? '';
     const escaped = pageTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const cleaned = currentVal
       .replace(new RegExp(`\\[\\[${escaped}(?:\\|[^\\]]+)?\\]\\]`, 'gi'), '')
       .replace(/,\s*,/g, ',')
       .replace(/^\s*,\s*|\s*,\s*$/g, '')
       .trim();
-    this.updateInfoboxField(secIdx, fieldIdx, 'value', cleaned);
+    this.updateInfoboxFieldLine(secIdx, fieldIdx, lineIdx, cleaned);
   }
 
   loadSuggestedInfoboxTemplate(): void {
     const cat = this.pageCategory().trim().toLowerCase();
     if (cat.includes('character') || cat.includes('npc') || cat.includes('person')) {
       this.pageInfobox.set([
-        {
-          title: 'Basic Information',
-          fields: [
-            { label: 'Aliases', value: '' },
-            { label: 'Born Date', value: '' },
-            { label: 'Title / Role', value: '' },
-            { label: 'Affiliation', value: '' },
-            { label: 'Status', value: '' },
-          ],
-        },
-        {
-          title: 'Physical Information',
-          fields: [
-            { label: 'Species / Race', value: '' },
-            { label: 'Age', value: '' },
-            { label: 'Hair Color', value: '' },
-            { label: 'Eye Color', value: '' },
-          ],
-        },
+        this.createComposerSection('Basic Information', [
+          { label: 'Aliases' },
+          { label: 'Born Date' },
+          { label: 'Title / Role' },
+          { label: 'Affiliation' },
+          { label: 'Relationships' },
+          { label: 'Status' },
+        ]),
+        this.createComposerSection('Physical Information', [
+          { label: 'Species / Race' },
+          { label: 'Age' },
+          { label: 'Hair Color' },
+          { label: 'Eye Color' },
+        ]),
       ]);
     } else if (cat.includes('organization') || cat.includes('faction') || cat.includes('guild')) {
       this.pageInfobox.set([
-        {
-          title: 'Basic Information',
-          fields: [
-            { label: 'Type', value: '' },
-            { label: 'Leader', value: '' },
-            { label: 'Headquarters', value: '' },
-            { label: 'Founded', value: '' },
-          ],
-        },
+        this.createComposerSection('Basic Information', [
+          { label: 'Type' },
+          { label: 'Leader' },
+          { label: 'Headquarters' },
+          { label: 'Founded' },
+        ]),
       ]);
     } else if (cat.includes('location') || cat.includes('city') || cat.includes('region')) {
       this.pageInfobox.set([
-        {
-          title: 'Basic Information',
-          fields: [
-            { label: 'Region', value: '' },
-            { label: 'Ruler / Faction', value: '' },
-            { label: 'Population', value: '' },
-          ],
-        },
+        this.createComposerSection('Basic Information', [
+          { label: 'Region' },
+          { label: 'Ruler / Faction' },
+          { label: 'Population' },
+        ]),
       ]);
     } else if (cat.includes('item') || cat.includes('relic')) {
       this.pageInfobox.set([
-        {
-          title: 'Item Information',
-          fields: [
-            { label: 'Type & Rarity', value: '' },
-            { label: 'Attunement', value: '' },
-            { label: 'Current Holder', value: '' },
-          ],
-        },
+        this.createComposerSection('Item Information', [
+          { label: 'Type & Rarity' },
+          { label: 'Attunement' },
+          { label: 'Current Holder' },
+        ]),
       ]);
     } else if (cat.includes('campaign')) {
       this.pageInfobox.set([
-        {
-          title: 'Campaign Information',
-          fields: [
-            { label: 'Status', value: 'Active' },
-            { label: 'Party Level', value: '' },
-            { label: 'Era / Year', value: '' },
-            { label: 'Starting Region', value: '' },
-          ],
-        },
+        this.createComposerSection('Campaign Information', [
+          { label: 'Status', values: ['Active'] },
+          { label: 'Party Level' },
+          { label: 'Era / Year' },
+          { label: 'Starting Region' },
+        ]),
       ]);
     } else {
       this.pageInfobox.set([
-        {
-          title: 'Basic Information',
-          fields: [
-            { label: 'Type', value: '' },
-            { label: 'Origin', value: '' },
-            { label: 'Status', value: '' },
-          ],
-        },
+        this.createComposerSection('Basic Information', [
+          { label: 'Type' },
+          { label: 'Origin' },
+          { label: 'Status' },
+        ]),
       ]);
     }
   }
@@ -1562,7 +1748,15 @@ export class WorldDetailComponent implements OnInit, OnDestroy {
       .map((sec) => ({
         title: (sec.title || 'Basic Information').trim(),
         fields: sec.fields
-          .map((f) => ({ label: f.label.trim(), value: f.value.trim() }))
+          .map((f) => {
+            const label = f.label.trim();
+            const values = f.lines.map((l) => l.value.trim()).filter(Boolean);
+            return {
+              label,
+              value: values.join('\n'),
+              ...(values.length > 1 ? { values } : {}),
+            };
+          })
           .filter((f) => f.label && f.value),
       }))
       .filter((sec) => sec.fields.length > 0);

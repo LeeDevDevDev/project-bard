@@ -111,11 +111,10 @@ project-bard/
 
 2. **Configure Supabase (Optional for custom backend):**
    - Run the SQL files in `supabase/migrations/` in order via the Supabase SQL Editor:
-     1. `001_profiles.sql`
-     2. `002_worlds_and_pages.sql`
-     3. `003_world_media_storage.sql`
-     4. `20261019_redirects_and_profile_privacy.sql`
-     5. `20261109_views_rls_and_atomic_rpcs.sql`
+     1. `tables.sql`
+     2. `views_and_policies.sql`
+     3. `functions_and_triggers.sql`
+     4. `storage.sql`
    - Update `src/environments/environment.development.ts` (and `environment.ts` for production builds) with your project's URL and publishable/anon key:
      ```ts
      export const environment = {

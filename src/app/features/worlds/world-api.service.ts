@@ -45,9 +45,9 @@ export class WorldApiService {
   private readonly supabase = inject(SupabaseService).client;
 
   /**
-   * Tracks whether the SQL views from `20261109_views_rls_and_atomic_rpcs.sql` are installed.
+   * Tracks whether the SQL views from `views_and_policies.sql` are installed.
    * Queries use `worlds_directory_view` and `world_pages_summary_view` by default and
-   * transparently fall back to explicit safe column projections if the migration hasn't been run yet.
+   * transparently fall back to explicit safe column projections if the setup script hasn't been run yet.
    */
   private worldsViewAvailable = true;
   private pagesViewAvailable = true;
@@ -795,7 +795,7 @@ export class WorldApiService {
       return { error: rpcRes.error };
     }
 
-    // Fallback if `20261109_views_rls_and_atomic_rpcs.sql` hasn't been run yet
+    // Fallback if `functions_and_triggers.sql` hasn't been run yet
     const { error } = await this.supabase
       .from('worlds')
       .update({ trusted_member_ids: nextTrustedIds })

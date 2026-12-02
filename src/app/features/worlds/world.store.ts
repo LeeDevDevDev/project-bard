@@ -66,6 +66,7 @@ export interface OutgoingWorldInvite {
 export interface InfoboxField {
   label: string;
   value: string;
+  values?: string[];
 }
 
 export interface InfoboxSection {
@@ -2819,7 +2820,7 @@ export class WorldStore extends SignalStore<WorldState> {
     if (errorMessage || !publicUrl) {
       this.toast.error(
         errorMessage?.includes('Bucket not found')
-          ? 'Storage bucket "world-media" not found. Run 003_world_media_storage.sql in Supabase SQL Editor, or paste an image URL.'
+          ? 'Storage bucket "world-media" not found. Run storage.sql in Supabase SQL Editor, or paste an image URL.'
           : `Upload failed: ${errorMessage}`
       );
       return null;
